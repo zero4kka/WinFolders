@@ -1,0 +1,1008 @@
+﻿<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WinFolders — Interactive Liquid Glass Preview</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    .app-tile-visual {
+      transition: transform 0.14s cubic-bezier(0.2, 0.85, 0.2, 1), background-color 0.14s ease;
+    }
+    .app-tile-hit:hover .app-tile-visual { transform: scale(1.06); }
+    .app-tile-hit:active .app-tile-visual { transform: scale(0.94); }
+    .pill-track {
+      width: 34px; height: 19px; border-radius: 999px; position: relative;
+      transition: background-color 0.18s ease, border-color 0.18s ease;
+      cursor: pointer; flex-shrink: 0;
+    }
+    .pill-thumb {
+      width: 13px; height: 13px; border-radius: 999px; background: #fff;
+      position: absolute; top: 2px; left: 2px;
+      transition: transform 0.18s cubic-bezier(0.2, 0.85, 0.2, 1);
+      box-shadow: 0 1px 3px rgba(0,0,0,0.35);
+    }
+    .pill-track.on .pill-thumb { transform: translateX(15px); }
+    input[type="range"].mini-slider {
+      -webkit-appearance: none; appearance: none; height: 4px; border-radius: 999px;
+      background: rgba(148,163,184,0.32); outline: none; cursor: pointer;
+    }
+    input[type="range"].mini-slider::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none; width: 13px; height: 13px;
+      border-radius: 999px; background: #fff; border: 2px solid #3b82f6; cursor: pointer;
+    }
+    @keyframes morphIn {
+      0% { opacity: 0; transform: translate(var(--ox, 0px), var(--oy, 0px)) scale(0.78); }
+      100% { opacity: 1; transform: translate(0, 0) scale(1); }
+    }
+    @keyframes morphOut {
+      0% { opacity: 1; transform: translate(0, 0) scale(1); }
+      100% { opacity: 0; transform: translate(var(--ox, 0px), var(--oy, 0px)) scale(0.80); }
+    }
+    .morph-in { animation: morphIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+    .morph-out { animation: morphOut 0.17s cubic-bezier(0.4, 0, 1, 1) forwards; }
+  </style>
+</head>
+<body class="bg-[#090b10] text-slate-100 min-h-screen flex items-center justify-center p-4 antialiased p-0 m-0">
+  <div id="appShell" class="w-full max-w-[920px] space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-3 px-1">
+    <div class="flex items-center gap-2.5">
+      <img src="icons/winfolders.png" class="w-7 h-7 rounded-lg" alt="WinFolders" />
+      <div>
+        <h1 class="text-base font-semibold leading-tight text-white">WinFolders — Interactive Liquid Glass Preview</h1>
+        <p class="text-xs text-slate-400">Папки рабочего стола Windows в стиле Android/iOS с GPU-шейдером Liquid Glass</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-2">
+      <a href="https://github.com/zero4kka/WinFolders/releases/latest" class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition-colors">Скачать установщик</a>
+      <a href="https://github.com/zero4kka/WinFolders" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 text-xs transition-colors">GitHub</a>
+    </div>
+  </div>
+    <div class="grid grid-cols-1 md:grid-cols-[1fr_276px] gap-2.5 items-stretch">
+      <!-- LEFT: Live Animated Desktop Stage with Draggable Liquid Glass Folders -->
+      <div id="desktopStage"
+           class="relative h-[500px] rounded-2xl overflow-hidden border border-white/15"
+           style="background:#07080d;">
+        <!-- Animated Wallpaper Engine-like flowing waves canvas -->
+        <canvas id="wallpaperCanvas" class="absolute inset-0 w-full h-full pointer-events-none"></canvas>
+
+        <!-- Subtle Windows Grid overlay shown while dragging when Snap is ON -->
+        <div id="gridOverlay" class="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-150"
+             style="background-image: radial-gradient(rgba(255,255,255,0.22) 1px, transparent 1px); background-size: 76px 96px; background-position: 10px 10px;"></div>
+
+        <!-- Folders container -->
+        <div id="foldersLayer" class="absolute inset-0"></div>
+
+        <!-- Expanded Folder Morph Overlay -->
+        <div id="expandedBackdrop" class="hidden absolute inset-0 z-30 flex items-center justify-center p-4" style="background: rgba(0,0,0,0.34);">
+          <div id="expandedCard" class="relative rounded-[28px] overflow-hidden border border-white/20 shadow-2xl w-[332px]"
+               style="backdrop-filter: blur(26px) saturate(160%); -webkit-backdrop-filter: blur(26px) saturate(160%);">
+            <div class="p-4">
+              <div class="flex items-center justify-between mb-3 px-1">
+                <span id="expTitle" class="text-[14px] font-semibold">Папка 1</span>
+                <div class="flex items-center gap-1.5">
+                  <button id="expAddBtn" title="Добавить приложение" class="exp-hdr-btn w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-colors">
+                    <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M6 1.5V10.5M1.5 6H10.5" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/></svg>
+                  </button>
+                  <button id="expSettingsBtn" title="Настройки папки" class="exp-hdr-btn w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-colors">
+                    <svg width="13" height="13" viewBox="0 0 14 14" fill="none">
+                      <line x1="1.5" y1="4" x2="4.5" y2="4" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>
+                      <circle cx="6.5" cy="4" r="1.8" stroke="currentColor" stroke-width="1.35"/>
+                      <line x1="8.5" y1="4" x2="12.5" y2="4" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>
+                      <line x1="1.5" y1="10" x2="7.5" y2="10" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>
+                      <circle cx="9.5" cy="10" r="1.8" stroke="currentColor" stroke-width="1.35"/>
+                      <line x1="11.5" y1="10" x2="12.5" y2="10" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>
+                    </svg>
+                  </button>
+                  <button id="expCloseBtn" title="Закрыть (Esc)" class="exp-hdr-btn w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-colors">
+                    <svg width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="M2 2L10 10M10 2L2 10" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div id="expGrid" class="grid grid-cols-4 gap-2"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Themed Right-Click Context Menu -->
+        <div id="contextMenu" class="hidden absolute z-40 min-w-[188px] rounded-[14px] p-1.5 border shadow-2xl text-[12px]"
+             style="backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);"></div>
+
+        <!-- Subtle bottom hint pill -->
+        <div class="pointer-events-none absolute bottom-2.5 left-3 z-20 flex items-center gap-2 text-[11px] text-white/60 bg-black/40 border border-white/10 px-2.5 py-1 rounded-full backdrop-blur-md">
+          <span>Тяните папку · Клик по пустому месту раскрывает · ПКМ — меню</span>
+        </div>
+
+        <!-- Launch toast -->
+        <div id="toast" class="pointer-events-none opacity-0 transition-opacity duration-200 absolute top-3 left-1/2 -translate-x-1/2 z-50 px-3 py-1.5 rounded-full bg-black/80 border border-white/15 text-white text-xs flex items-center gap-2 backdrop-blur-md shadow-xl">
+          <img id="toastIcon" class="w-4 h-4 rounded" src="" alt="" />
+          <span id="toastText"></span>
+        </div>
+      </div>
+
+      <!-- RIGHT: Minimalist Folder-Themed Settings Card -->
+      <div id="settingsCard"
+           class="h-[500px] rounded-2xl border p-3.5 flex flex-col justify-between overflow-y-auto transition-colors duration-200"
+           style="background: rgba(18,18,22,0.92); border-color: rgba(255,255,255,0.16); color: #f3f4f6;">
+        <div class="space-y-2.5">
+          <!-- Header -->
+          <div class="flex items-center justify-between gap-2 pb-2 border-b" id="settingsHeaderBorder" style="border-color: rgba(255,255,255,0.12);">
+            <div class="flex items-center gap-2 min-w-0">
+              <img id="appBrandIcon" class="w-5 h-5 rounded shrink-0" alt="WinFolders" />
+              <input id="folderNameInput" type="text" value="Папка 1"
+                     class="bg-transparent font-semibold text-[13.5px] outline-none w-full truncate" />
+            </div>
+            <button id="newFolderBtn" class="px-2.5 py-1 rounded-lg bg-[#2563eb] hover:bg-[#3b82f6] text-white text-[11px] font-medium shrink-0 cursor-pointer transition-colors">
+              + Папка
+            </button>
+          </div>
+
+          <!-- Grid presets + custom steppers -->
+          <div class="flex items-center justify-between gap-1 text-[11.5px]">
+            <span class="settings-muted">Сетка</span>
+            <div class="flex items-center gap-1">
+              <button data-grid="2x2" class="grid-preset px-2 py-0.5 rounded-md text-[11px] cursor-pointer">2×2</button>
+              <button data-grid="3x3" class="grid-preset px-2 py-0.5 rounded-md text-[11px] cursor-pointer">3×3</button>
+              <button id="colMinus" class="stepper-btn w-5 h-5 rounded flex items-center justify-center cursor-pointer">−</button>
+              <span id="colsReadout" class="w-3 text-center font-semibold">2</span>
+              <button id="colPlus" class="stepper-btn w-5 h-5 rounded flex items-center justify-center cursor-pointer">+</button>
+              <span class="settings-muted text-[10px]">×</span>
+              <button id="rowMinus" class="stepper-btn w-5 h-5 rounded flex items-center justify-center cursor-pointer">−</button>
+              <span id="rowsReadout" class="w-3 text-center font-semibold">2</span>
+              <button id="rowPlus" class="stepper-btn w-5 h-5 rounded flex items-center justify-center cursor-pointer">+</button>
+            </div>
+          </div>
+
+          <!-- Color swatches + custom picker -->
+          <div class="flex items-center justify-between gap-2 text-[11.5px]">
+            <span class="settings-muted">Цвет</span>
+            <div class="flex items-center gap-1.5">
+              <button data-hex="#121216" class="swatch w-5 h-5 rounded-full bg-[#121216] border border-white/50 cursor-pointer" title="Тёмная"></button>
+              <button data-hex="#f5f7fa" class="swatch w-5 h-5 rounded-full bg-[#f5f7fa] border border-black/30 cursor-pointer" title="Светлая"></button>
+              <button data-hex="#1a365d" class="swatch w-5 h-5 rounded-full bg-[#1a365d] border border-white/40 cursor-pointer" title="Синяя"></button>
+              <button data-hex="#3b1c4a" class="swatch w-5 h-5 rounded-full bg-[#3b1c4a] border border-white/40 cursor-pointer" title="Фиолетовая"></button>
+              <button data-hex="#144234" class="swatch w-5 h-5 rounded-full bg-[#144234] border border-white/40 cursor-pointer" title="Изумрудная"></button>
+              <button data-hex="#4c1d24" class="swatch w-5 h-5 rounded-full bg-[#4c1d24] border border-white/40 cursor-pointer" title="Бордовая"></button>
+              <label title="Свой цвет" class="w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold text-white cursor-pointer border border-white/50 overflow-hidden"
+                     style="background: linear-gradient(135deg,#ef4444,#3b82f6);">
+                +<input id="customColorInput" type="color" value="#121216" class="opacity-0 w-0 h-0 absolute" />
+              </label>
+            </div>
+          </div>
+
+          <!-- Transparency slider (0% = solid, 100% = crystal glass) -->
+          <div class="grid grid-cols-[84px_1fr_34px] items-center gap-1.5 text-[11.5px]">
+            <span class="settings-muted">Прозрачность</span>
+            <input id="transparencySlider" type="range" min="0" max="100" value="76" class="mini-slider w-full" />
+            <span id="transparencyVal" class="text-right font-mono text-[11px]">76%</span>
+          </div>
+
+          <!-- Corner radius slider -->
+          <div class="grid grid-cols-[84px_1fr_34px] items-center gap-1.5 text-[11.5px]">
+            <span class="settings-muted">Углы</span>
+            <input id="radiusSlider" type="range" min="0" max="44" value="28" class="mini-slider w-full" />
+            <span id="radiusVal" class="text-right font-mono text-[11px]">28</span>
+          </div>
+
+          <div class="border-t pt-2 space-y-2" id="settingsMidBorder" style="border-color: rgba(255,255,255,0.12);">
+            <!-- Liquid Glass Toggle -->
+            <div class="flex items-center justify-between text-[11.5px]">
+              <span class="font-medium">Liquid Glass (WebGL)</span>
+              <div id="toggleLiquidGlass" class="pill-track on"><div class="pill-thumb"></div></div>
+            </div>
+
+            <!-- FPS Liquid Glass -->
+            <div id="fpsRow" class="grid grid-cols-[84px_1fr_42px] items-center gap-1.5 text-[11px]">
+              <span class="settings-muted">FPS Liquid Glass</span>
+              <input id="fpsSlider" type="range" min="5" max="60" value="25" class="mini-slider w-full" />
+              <span id="fpsVal" class="text-right font-mono text-[10.5px]">25 FPS</span>
+            </div>
+
+            <!-- Specular Rim -->
+            <div class="flex items-center justify-between text-[11.5px]">
+              <span class="settings-muted">Блик и рамка стекла</span>
+              <div id="toggleRim" class="pill-track on"><div class="pill-thumb"></div></div>
+            </div>
+
+            <!-- Tile Backgrounds -->
+            <div class="flex items-center justify-between text-[11.5px]">
+              <span class="settings-muted">Подложки иконок</span>
+              <div id="toggleTiles" class="pill-track on"><div class="pill-thumb"></div></div>
+            </div>
+
+            <!-- Snap to Windows Grid -->
+            <div class="flex items-center justify-between text-[11.5px]">
+              <span class="settings-muted">Сетка Windows</span>
+              <div id="toggleGrid" class="pill-track on"><div class="pill-thumb"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="pt-2 border-t flex items-center justify-between text-[10.5px]" id="settingsFooterBorder" style="border-color: rgba(255,255,255,0.12);">
+          <span class="settings-muted">Живой шейдер · SDF + дисперсия</span>
+          <span id="fpsLiveBadge" class="font-mono text-[#60a5fa]">25 FPS</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Embedded real Windows PNG icons (96x96 transparent unplated)
+    const ICON_DATA = /*__ICONS_JSON__*/ {};
+
+    const APPS = [
+      { id: 'steam', name: 'Steam' },
+      { id: 'discord', name: 'Discord' },
+      { id: 'firefox', name: 'Firefox' },
+      { id: 'telegram', name: 'Telegram' },
+      { id: 'explorer', name: 'Проводник' },
+      { id: 'yandex', name: 'Яндекс Музыка' },
+      { id: 'terminal', name: 'Терминал' },
+      { id: 'notepad', name: 'Блокнот' },
+      { id: 'calculator', name: 'Калькулятор' },
+      { id: 'winfolders', name: 'WinFolders' }
+    ];
+
+    function iconSrc(id) {
+      return ICON_DATA[id] || `icons/${id}.png`;
+    }
+
+    document.getElementById('appBrandIcon').src = iconSrc('winfolders');
+
+    // ---------------- State ----------------
+    const state = {
+      snapToGrid: true,
+      liquidGlassFps: 25,
+      selectedId: 'f1',
+      folders: [
+        {
+          id: 'f1',
+          name: 'Папка 1',
+          x: 86,
+          y: 106,
+          cols: 2,
+          rows: 2,
+          cellSize: 84,
+          cornerRadius: 28,
+          hex: '#121216',
+          transparency: 76, // 0 = solid, 100 = crystal-clear lens
+          liquidGlass: true,
+          rim: true,
+          tileBg: true,
+          items: ['steam', 'discord', 'firefox', 'explorer', 'telegram', 'yandex', 'terminal', 'notepad', 'calculator']
+        }
+      ]
+    };
+
+    function getSelectedFolder() {
+      return state.folders.find(f => f.id === state.selectedId) || state.folders[0];
+    }
+
+    function hexToRgb(hex) {
+      const clean = hex.replace('#', '');
+      const n = parseInt(clean.length === 3 ? clean.split('').map(c => c + c).join('') : clean, 16);
+      return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+    }
+
+    function isLightColor(hex) {
+      const { r, g, b } = hexToRgb(hex);
+      return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.62;
+    }
+
+    // ---------------- Animated Wallpaper Engine Canvas ----------------
+    const stage = document.getElementById('desktopStage');
+    const wpCanvas = document.getElementById('wallpaperCanvas');
+    const wpCtx = wpCanvas.getContext('2d');
+    let wpTime = 0;
+
+    function resizeWallpaper() {
+      const rect = stage.getBoundingClientRect();
+      wpCanvas.width = Math.max(1, Math.round(rect.width));
+      wpCanvas.height = Math.max(1, Math.round(rect.height));
+    }
+
+    function drawWallpaper(t) {
+      const w = wpCanvas.width, h = wpCanvas.height;
+      const bg = wpCtx.createLinearGradient(0, 0, w, h);
+      bg.addColorStop(0, '#05060b');
+      bg.addColorStop(0.5, '#0b0e18');
+      bg.addColorStop(1, '#06070c');
+      wpCtx.fillStyle = bg;
+      wpCtx.fillRect(0, 0, w, h);
+
+      // Soft ambient glows so refraction & chromatic dispersion pop visibly
+      const g1 = wpCtx.createRadialGradient(
+        w * (0.28 + Math.sin(t * 0.45) * 0.14),
+        h * (0.35 + Math.cos(t * 0.35) * 0.14),
+        10, w * 0.3, h * 0.35, w * 0.52
+      );
+      g1.addColorStop(0, 'rgba(59, 130, 246, 0.36)');
+      g1.addColorStop(0.5, 'rgba(99, 102, 241, 0.14)');
+      g1.addColorStop(1, 'rgba(0,0,0,0)');
+      wpCtx.fillStyle = g1;
+      wpCtx.fillRect(0, 0, w, h);
+
+      const g2 = wpCtx.createRadialGradient(
+        w * (0.72 + Math.cos(t * 0.4) * 0.15),
+        h * (0.68 + Math.sin(t * 0.3) * 0.12),
+        10, w * 0.72, h * 0.68, w * 0.48
+      );
+      g2.addColorStop(0, 'rgba(168, 85, 247, 0.32)');
+      g2.addColorStop(0.5, 'rgba(14, 165, 233, 0.12)');
+      g2.addColorStop(1, 'rgba(0,0,0,0)');
+      wpCtx.fillStyle = g2;
+      wpCtx.fillRect(0, 0, w, h);
+
+      // Flowing AtlasOS / Wallpaper Engine glowing silk ribbons
+      for (let layer = 0; layer < 3; layer++) {
+        wpCtx.beginPath();
+        const baseY = h * (0.34 + layer * 0.16);
+        wpCtx.moveTo(-20, baseY);
+        for (let x = -20; x <= w + 20; x += 18) {
+          const y = baseY
+            + Math.sin(x * 0.008 + t * (0.7 + layer * 0.22) + layer * 1.4) * (28 + layer * 8)
+            + Math.cos(x * 0.014 - t * 0.5 + layer) * 14;
+          wpCtx.lineTo(x, y);
+        }
+        wpCtx.lineWidth = layer === 1 ? 26 : 14;
+        const ribbonGrad = wpCtx.createLinearGradient(0, baseY - 40, w, baseY + 40);
+        if (layer === 0) {
+          ribbonGrad.addColorStop(0, 'rgba(56, 189, 248, 0.05)');
+          ribbonGrad.addColorStop(0.5, 'rgba(226, 232, 240, 0.32)');
+          ribbonGrad.addColorStop(1, 'rgba(129, 140, 248, 0.08)');
+        } else if (layer === 1) {
+          ribbonGrad.addColorStop(0, 'rgba(96, 165, 250, 0.12)');
+          ribbonGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.26)');
+          ribbonGrad.addColorStop(1, 'rgba(192, 132, 252, 0.16)');
+        } else {
+          ribbonGrad.addColorStop(0, 'rgba(14, 165, 233, 0.06)');
+          ribbonGrad.addColorStop(0.5, 'rgba(203, 213, 225, 0.20)');
+          ribbonGrad.addColorStop(1, 'rgba(59, 130, 246, 0.12)');
+        }
+        wpCtx.strokeStyle = ribbonGrad;
+        wpCtx.stroke();
+      }
+    }
+
+    // ---------------- WebGL Liquid Glass Shader (ported 1:1 from LiquidGlass.hlsl) ----------------
+    const VERT_SRC = `
+      attribute vec2 aPos;
+      varying vec2 vUv;
+      void main() {
+        vUv = aPos * 0.5 + 0.5;
+        vUv.y = 1.0 - vUv.y;
+        gl_Position = vec4(aPos, 0.0, 1.0);
+      }
+    `;
+
+    const FRAG_SRC = `
+      precision mediump float;
+      uniform sampler2D uTex;
+      uniform vec4 uRect;       // x, y, w, h in stage pixels
+      uniform vec2 uStageSize;  // stageW, stageH
+      uniform float uRadius;
+      uniform vec4 uTint;       // r, g, b, opacity (0..1)
+      uniform vec4 uOptical;    // refractPx, blurPx, dispPx, rimStrength
+      varying vec2 vUv;
+
+      float sdRoundedBox(vec2 p, vec2 b, float r) {
+        vec2 q = abs(p) - b + r;
+        return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+      }
+
+      vec2 calcNormal(vec2 p, vec2 b, float r) {
+        float eps = 0.75;
+        float dx = sdRoundedBox(p + vec2(eps, 0.0), b, r) - sdRoundedBox(p - vec2(eps, 0.0), b, r);
+        float dy = sdRoundedBox(p + vec2(0.0, eps), b, r) - sdRoundedBox(p - vec2(0.0, eps), b, r);
+        vec2 g = vec2(dx, dy);
+        return g / max(length(g), 0.0001);
+      }
+
+      vec2 toStageUv(vec2 localUv) {
+        vec2 px = uRect.xy + localUv * uRect.zw;
+        return clamp(px / uStageSize, vec2(0.001), vec2(0.999));
+      }
+
+      vec3 sampleBlurred(vec2 stageUv, vec2 stepUv) {
+        vec3 c = texture2D(uTex, clamp(stageUv, 0.001, 0.999)).rgb * 0.24;
+        c += texture2D(uTex, clamp(stageUv + vec2( stepUv.x, 0.0), 0.001, 0.999)).rgb * 0.11;
+        c += texture2D(uTex, clamp(stageUv + vec2(-stepUv.x, 0.0), 0.001, 0.999)).rgb * 0.11;
+        c += texture2D(uTex, clamp(stageUv + vec2(0.0,  stepUv.y), 0.001, 0.999)).rgb * 0.11;
+        c += texture2D(uTex, clamp(stageUv + vec2(0.0, -stepUv.y), 0.001, 0.999)).rgb * 0.11;
+        vec2 d = stepUv * 0.78;
+        c += texture2D(uTex, clamp(stageUv + vec2( d.x,  d.y), 0.001, 0.999)).rgb * 0.08;
+        c += texture2D(uTex, clamp(stageUv + vec2(-d.x,  d.y), 0.001, 0.999)).rgb * 0.08;
+        c += texture2D(uTex, clamp(stageUv + vec2( d.x, -d.y), 0.001, 0.999)).rgb * 0.08;
+        c += texture2D(uTex, clamp(stageUv + vec2(-d.x, -d.y), 0.001, 0.999)).rgb * 0.08;
+        return c;
+      }
+
+      void main() {
+        vec2 size = max(uRect.zw, vec2(1.0));
+        vec2 halfSize = size * 0.5;
+        float r = min(uRadius, min(halfSize.x, halfSize.y));
+        vec2 p = (vUv - 0.5) * size;
+        float dist = sdRoundedBox(p, halfSize, r);
+
+        float alphaMask = clamp(0.5 - dist * 0.95, 0.0, 1.0);
+        if (alphaMask <= 0.001) discard;
+
+        float edgeDepth = max(0.0, -dist);
+        vec2 normal = calcNormal(p, halfSize, r);
+        float bevel = clamp(min(halfSize.x, halfSize.y) * 0.30, 16.0, 38.0);
+        float t = clamp(edgeDepth / bevel, 0.0, 1.0);
+        float curve = 1.0 - t;
+        float slope = curve * curve * (1.5 - 0.5 * curve);
+
+        vec2 refractLocal = vUv - (normal * (uOptical.x * slope)) / size;
+        vec2 stageUv = toStageUv(refractLocal);
+        vec2 blurStep = vec2(uOptical.y) / uStageSize;
+        vec3 refracted = sampleBlurred(stageUv, blurStep);
+
+        vec2 dispUv = (normal * (uOptical.z * slope)) / uStageSize;
+        float rCh = texture2D(uTex, clamp(stageUv + dispUv, 0.001, 0.999)).r;
+        float bCh = texture2D(uTex, clamp(stageUv - dispUv, 0.001, 0.999)).b;
+        float dispMix = clamp(slope * 0.90, 0.0, 1.0);
+        vec3 glassRgb = vec3(mix(refracted.r, rCh, dispMix), refracted.g, mix(refracted.b, bCh, dispMix));
+        glassRgb = clamp(glassRgb * 1.07 + 0.015, 0.0, 1.0);
+
+        vec3 tinted = mix(glassRgb, uTint.rgb, clamp(uTint.a, 0.0, 1.0));
+
+        float rimThin = exp(-edgeDepth * 0.60);
+        float innerGlow = exp(-edgeDepth * 0.14) * (1.0 - t);
+        vec2 keyDir = normalize(vec2(-0.72, -0.82));
+        float keySpec = pow(max(dot(normal, keyDir), 0.0), 2.2);
+        float fillSpec = pow(max(dot(normal, -keyDir), 0.0), 2.8) * 0.45;
+        float spec = (rimThin * (0.20 + keySpec * 0.95 + fillSpec) + innerGlow * (0.06 + keySpec * 0.12)) * uOptical.w;
+
+        vec3 finalRgb = clamp(tinted + spec, 0.0, 1.0);
+        gl_FragColor = vec4(finalRgb, alphaMask);
+      }
+    `;
+
+    const glassRenderers = new Map();
+
+    function createGlassRenderer(canvas) {
+      const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: false, antialias: true });
+      if (!gl) return null;
+
+      function compile(type, src) {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        return s;
+      }
+      const prog = gl.createProgram();
+      gl.attachShader(prog, compile(gl.VERTEX_SHADER, VERT_SRC));
+      gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FRAG_SRC));
+      gl.linkProgram(prog);
+      gl.useProgram(prog);
+
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+      const loc = gl.getAttribLocation(prog, 'aPos');
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+      return {
+        gl, prog, tex,
+        uRect: gl.getUniformLocation(prog, 'uRect'),
+        uStageSize: gl.getUniformLocation(prog, 'uStageSize'),
+        uRadius: gl.getUniformLocation(prog, 'uRadius'),
+        uTint: gl.getUniformLocation(prog, 'uTint'),
+        uOptical: gl.getUniformLocation(prog, 'uOptical')
+      };
+    }
+
+    function renderGlassForFolder(folder, canvas) {
+      let r = glassRenderers.get(folder.id);
+      if (!r || r.canvas !== canvas) {
+        r = createGlassRenderer(canvas);
+        if (!r) return;
+        r.canvas = canvas;
+        glassRenderers.set(folder.id, r);
+      }
+      const { gl } = r;
+      const dims = getFolderDims(folder);
+      if (canvas.width !== dims.w || canvas.height !== dims.h) {
+        canvas.width = dims.w;
+        canvas.height = dims.h;
+      }
+      gl.viewport(0, 0, dims.w, dims.h);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.useProgram(r.prog);
+
+      gl.bindTexture(gl.TEXTURE_2D, r.tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, wpCanvas);
+
+      const c = hexToRgb(folder.hex);
+      const opacity = Math.max(0, Math.min(1, 1 - folder.transparency / 100));
+      const light = isLightColor(folder.hex);
+      const rimStrength = folder.rim ? (light ? 0.62 : 0.88) : 0.22;
+
+      gl.uniform4f(r.uRect, folder.x, folder.y, dims.w, dims.h);
+      gl.uniform2f(r.uStageSize, wpCanvas.width, wpCanvas.height);
+      gl.uniform1f(r.uRadius, Math.min(folder.cornerRadius, Math.min(dims.w, dims.h) / 2));
+      gl.uniform4f(r.uTint, c.r / 255, c.g / 255, c.b / 255, opacity);
+      gl.uniform4f(r.uOptical, 24.0, 2.5, 3.4, rimStrength);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+
+    // ---------------- Folder Dimensions & Rendering ----------------
+    function getFolderDims(f) {
+      const pad = 14, gap = 10;
+      const cell = f.cols >= 4 || f.rows >= 4 ? 54 : (f.cols === 3 || f.rows === 3 ? 64 : 84);
+      const w = pad * 2 + f.cols * cell + (f.cols - 1) * gap;
+      const h = pad * 2 + f.rows * cell + (f.rows - 1) * gap;
+      return { w, h, pad, gap, cell };
+    }
+
+    const foldersLayer = document.getElementById('foldersLayer');
+    const gridOverlay = document.getElementById('gridOverlay');
+    const toast = document.getElementById('toast');
+    let toastTimer = null;
+
+    function showToast(appId, customMsg) {
+      const app = APPS.find(a => a.id === appId);
+      document.getElementById('toastIcon').src = iconSrc(appId || 'winfolders');
+      document.getElementById('toastText').textContent = customMsg || `Запуск: ${app ? app.name : appId}`;
+      toast.classList.remove('opacity-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.add('opacity-0'), 1500);
+    }
+
+    function renderFolders() {
+      foldersLayer.innerHTML = '';
+      glassRenderers.clear();
+
+      state.folders.forEach(folder => {
+        const dims = getFolderDims(folder);
+        const light = isLightColor(folder.hex);
+        const c = hexToRgb(folder.hex);
+        const opacity = Math.max(0, Math.min(1, 1 - folder.transparency / 100));
+        const r = Math.min(folder.cornerRadius, Math.min(dims.w, dims.h) / 2);
+
+        const wrap = document.createElement('div');
+        wrap.dataset.fid = folder.id;
+        wrap.className = 'absolute transition-transform duration-150';
+        wrap.style.left = folder.x + 'px';
+        wrap.style.top = folder.y + 'px';
+        wrap.style.width = dims.w + 'px';
+        wrap.style.height = dims.h + 'px';
+
+        // WebGL Liquid Glass canvas layer
+        if (folder.liquidGlass) {
+          const glCanvas = document.createElement('canvas');
+          glCanvas.className = 'glass-canvas absolute inset-0 w-full h-full pointer-events-none';
+          glCanvas.dataset.fid = folder.id;
+          wrap.appendChild(glCanvas);
+        }
+
+        // Outer border / fallback background when Liquid Glass is OFF
+        const surface = document.createElement('div');
+        surface.className = 'relative w-full h-full';
+        surface.style.borderRadius = r + 'px';
+        surface.style.padding = dims.pad + 'px';
+        if (!folder.liquidGlass) {
+          surface.style.backgroundColor = `rgba(${c.r},${c.g},${c.b},${opacity})`;
+          const borderAlpha = folder.rim ? (light ? 0.55 : 0.22) * Math.max(0.18, opacity) : 0;
+          surface.style.border = borderAlpha > 0 ? `1px solid rgba(255,255,255,${borderAlpha})` : 'none';
+        }
+
+        // Grid of tiles
+        const grid = document.createElement('div');
+        grid.className = 'w-full h-full grid';
+        grid.style.gridTemplateColumns = `repeat(${folder.cols}, 1fr)`;
+        grid.style.gridTemplateRows = `repeat(${folder.rows}, 1fr)`;
+        grid.style.gap = dims.gap + 'px';
+
+        const cap = folder.cols * folder.rows;
+        const hasMini = folder.items.length > cap;
+        const largeCount = hasMini ? cap - 1 : Math.min(folder.items.length, cap);
+        const tileBg = folder.tileBg
+          ? (light ? 'rgba(15,23,42,0.13)' : 'rgba(255,255,255,0.14)')
+          : 'transparent';
+        const tileBorder = folder.tileBg
+          ? (light ? '1px solid rgba(15,23,42,0.12)' : '1px solid rgba(255,255,255,0.11)')
+          : 'none';
+        const tileRad = Math.max(10, Math.round(dims.cell * 0.24));
+
+        for (let i = 0; i < largeCount; i++) {
+          const appId = folder.items[i];
+          const app = APPS.find(a => a.id === appId);
+          const hit = document.createElement('div');
+          hit.className = 'app-tile-hit flex items-center justify-center cursor-pointer';
+          hit.title = app ? app.name : appId;
+
+          const vis = document.createElement('div');
+          vis.className = 'app-tile-visual w-full h-full flex items-center justify-center';
+          vis.style.borderRadius = tileRad + 'px';
+          vis.style.background = tileBg;
+          vis.style.border = tileBorder;
+          vis.style.padding = Math.max(6, Math.round(dims.cell * 0.16)) + 'px';
+          vis.innerHTML = `<img src="${iconSrc(appId)}" class="w-full h-full object-contain pointer-events-none" draggable="false" />`;
+          hit.appendChild(vis);
+
+          hit.addEventListener('pointerdown', e => { e.stopPropagation(); state.selectedId = folder.id; syncSettingsUI(); });
+          hit.addEventListener('click', e => { e.stopPropagation(); showToast(appId); });
+          grid.appendChild(hit);
+        }
+
+        if (hasMini) {
+          const hit = document.createElement('div');
+          hit.className = 'app-tile-hit flex items-center justify-center cursor-pointer';
+          hit.title = `Развернуть «${folder.name}»`;
+
+          const vis = document.createElement('div');
+          vis.className = 'app-tile-visual w-full h-full grid grid-cols-2 grid-rows-2';
+          vis.style.borderRadius = tileRad + 'px';
+          vis.style.background = tileBg;
+          vis.style.border = tileBorder;
+          vis.style.padding = Math.max(4, Math.round(dims.cell * 0.09)) + 'px';
+          vis.style.gap = '3px';
+
+          folder.items.slice(largeCount, largeCount + 4).forEach(appId => {
+            const m = document.createElement('div');
+            m.className = 'flex items-center justify-center rounded-[6px]';
+            m.style.background = folder.tileBg ? (light ? 'rgba(0,0,0,0.08)' : 'rgba(0,0,0,0.22)') : 'transparent';
+            m.style.padding = '2px';
+            m.innerHTML = `<img src="${iconSrc(appId)}" class="w-full h-full object-contain pointer-events-none" draggable="false" />`;
+            vis.appendChild(m);
+          });
+          hit.appendChild(vis);
+          hit.addEventListener('pointerdown', e => { e.stopPropagation(); state.selectedId = folder.id; syncSettingsUI(); });
+          hit.addEventListener('click', e => { e.stopPropagation(); openExpanded(folder, wrap); });
+          grid.appendChild(hit);
+        }
+
+        surface.appendChild(grid);
+        wrap.appendChild(surface);
+
+        // Dragging + tap-on-empty-space to expand
+        let dragging = false, moved = false, startX = 0, startY = 0, origX = 0, origY = 0;
+        wrap.addEventListener('pointerdown', e => {
+          if (e.button !== 0) return;
+          hideContextMenu();
+          state.selectedId = folder.id;
+          syncSettingsUI();
+          dragging = true; moved = false;
+          startX = e.clientX; startY = e.clientY;
+          origX = folder.x; origY = folder.y;
+          wrap.setPointerCapture(e.pointerId);
+        });
+        wrap.addEventListener('pointermove', e => {
+          if (!dragging) return;
+          const dx = e.clientX - startX, dy = e.clientY - startY;
+          if (!moved && Math.hypot(dx, dy) > 4) {
+            moved = true;
+            if (state.snapToGrid) gridOverlay.style.opacity = '1';
+          }
+          if (moved) {
+            const maxX = stage.clientWidth - dims.w - 6;
+            const maxY = stage.clientHeight - dims.h - 6;
+            folder.x = Math.max(6, Math.min(maxX, origX + dx));
+            folder.y = Math.max(6, Math.min(maxY, origY + dy));
+            wrap.style.left = folder.x + 'px';
+            wrap.style.top = folder.y + 'px';
+          }
+        });
+        wrap.addEventListener('pointerup', e => {
+          if (!dragging) return;
+          dragging = false;
+          gridOverlay.style.opacity = '0';
+          if (moved) {
+            if (state.snapToGrid) {
+              folder.x = Math.max(10, Math.min(stage.clientWidth - dims.w - 10, Math.round((folder.x - 10) / 76) * 76 + 10));
+              folder.y = Math.max(10, Math.min(stage.clientHeight - dims.h - 10, Math.round((folder.y - 10) / 96) * 96 + 10));
+              wrap.style.left = folder.x + 'px';
+              wrap.style.top = folder.y + 'px';
+            }
+          } else {
+            openExpanded(folder, wrap);
+          }
+        });
+
+        // Right-click themed ContextMenu
+        wrap.addEventListener('contextmenu', e => {
+          e.preventDefault();
+          e.stopPropagation();
+          state.selectedId = folder.id;
+          syncSettingsUI();
+          openContextMenu(folder, e.clientX, e.clientY, wrap);
+        });
+
+        foldersLayer.appendChild(wrap);
+      });
+    }
+
+    // ---------------- Expanded Morph Overlay ----------------
+    const expBackdrop = document.getElementById('expandedBackdrop');
+    const expCard = document.getElementById('expandedCard');
+    const expGrid = document.getElementById('expGrid');
+    const expTitle = document.getElementById('expTitle');
+    let expandedFolder = null, expandedWrap = null, closingExp = false;
+
+    function openExpanded(folder, wrapEl) {
+      hideContextMenu();
+      expandedFolder = folder;
+      expandedWrap = wrapEl;
+      closingExp = false;
+
+      const light = isLightColor(folder.hex);
+      const c = hexToRgb(folder.hex);
+      const op = Math.min(0.92, Math.max(0.56, (1 - folder.transparency / 100) + 0.34));
+      expCard.style.backgroundColor = `rgba(${c.r},${c.g},${c.b},${op})`;
+      expCard.style.borderColor = light ? 'rgba(255,255,255,0.65)' : 'rgba(255,255,255,0.18)';
+      expCard.style.borderRadius = Math.min(34, Math.max(16, folder.cornerRadius)) + 'px';
+      expTitle.textContent = folder.name;
+      expTitle.style.color = light ? '#0f172a' : '#f8fafc';
+
+      document.querySelectorAll('.exp-hdr-btn').forEach(b => {
+        b.style.color = light ? 'rgba(15,23,42,0.82)' : 'rgba(241,245,249,0.86)';
+        b.style.background = light ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.08)';
+      });
+
+      expGrid.innerHTML = '';
+      folder.items.forEach(appId => {
+        const app = APPS.find(a => a.id === appId);
+        const btn = document.createElement('button');
+        btn.className = 'app-tile-hit flex flex-col items-center gap-1 p-1.5 rounded-2xl cursor-pointer';
+        btn.innerHTML = `
+          <div class="app-tile-visual w-12 h-12 rounded-[15px] p-2 flex items-center justify-center"
+               style="background:${folder.tileBg ? (light ? 'rgba(15,23,42,0.12)' : 'rgba(255,255,255,0.12)') : 'transparent'};">
+            <img src="${iconSrc(appId)}" class="w-full h-full object-contain pointer-events-none" />
+          </div>
+          <span class="text-[10.5px] truncate w-full text-center" style="color:${light ? '#0f172a' : 'rgba(248,250,252,0.9)'};">${app ? app.name : appId}</span>
+        `;
+        btn.onclick = () => { showToast(appId); closeExpanded(); };
+        expGrid.appendChild(btn);
+      });
+
+      // Compute morph origin vector from collapsed folder
+      const dims = getFolderDims(folder);
+      const ox = (folder.x + dims.w / 2) - stage.clientWidth / 2;
+      const oy = (folder.y + dims.h / 2) - stage.clientHeight / 2;
+      expCard.style.setProperty('--ox', `${Math.max(-140, Math.min(140, ox * 0.55))}px`);
+      expCard.style.setProperty('--oy', `${Math.max(-120, Math.min(120, oy * 0.55))}px`);
+
+      if (wrapEl) { wrapEl.style.opacity = '0.25'; wrapEl.style.transform = 'scale(0.94)'; }
+      expCard.classList.remove('morph-out');
+      expCard.classList.add('morph-in');
+      expBackdrop.classList.remove('hidden');
+    }
+
+    function closeExpanded() {
+      if (closingExp || expBackdrop.classList.contains('hidden')) return;
+      closingExp = true;
+      if (expandedWrap) { expandedWrap.style.opacity = '1'; expandedWrap.style.transform = 'scale(1)'; }
+      expCard.classList.remove('morph-in');
+      expCard.classList.add('morph-out');
+      setTimeout(() => {
+        expBackdrop.classList.add('hidden');
+        closingExp = false;
+      }, 170);
+    }
+
+    document.getElementById('expCloseBtn').onclick = closeExpanded;
+    document.getElementById('expAddBtn').onclick = () => {
+      if (!expandedFolder) return;
+      const next = APPS.find(a => !expandedFolder.items.includes(a.id)) || APPS[0];
+      expandedFolder.items.push(next.id);
+      renderFolders();
+      openExpanded(expandedFolder, foldersLayer.querySelector(`[data-fid="${expandedFolder.id}"]`));
+      showToast(next.id, `Добавлено: ${next.name}`);
+    };
+    document.getElementById('expSettingsBtn').onclick = () => {
+      closeExpanded();
+      document.getElementById('folderNameInput').focus();
+    };
+    expBackdrop.addEventListener('click', e => { if (e.target === expBackdrop) closeExpanded(); });
+    window.addEventListener('keydown', e => { if (e.key === 'Escape') { closeExpanded(); hideContextMenu(); } });
+
+    // ---------------- Themed Context Menu ----------------
+    const ctxMenu = document.getElementById('contextMenu');
+    function openContextMenu(folder, clientX, clientY, wrapEl) {
+      const light = isLightColor(folder.hex);
+      const c = hexToRgb(folder.hex);
+      ctxMenu.style.backgroundColor = `rgba(${c.r},${c.g},${c.b},0.94)`;
+      ctxMenu.style.borderColor = light ? 'rgba(15,23,42,0.18)' : 'rgba(255,255,255,0.18)';
+      ctxMenu.style.color = light ? '#0f172a' : '#f1f5f9';
+
+      const hoverCls = light ? 'hover:bg-black/10' : 'hover:bg-white/10';
+      const sepColor = light ? 'rgba(15,23,42,0.12)' : 'rgba(255,255,255,0.12)';
+      const chk = '<svg width="11" height="10" viewBox="0 0 11 10" fill="none"><path d="M1 5L4 8L10 1.5" stroke="#3b82f6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+      ctxMenu.innerHTML = `
+        <button data-act="expand" class="w-full text-left px-2.5 py-1.5 rounded-lg ${hoverCls} flex items-center justify-between cursor-pointer">Развернуть папку</button>
+        <button data-act="new" class="w-full text-left px-2.5 py-1.5 rounded-lg ${hoverCls} flex items-center justify-between cursor-pointer">+ Создать новую папку</button>
+        <div class="my-1 mx-2" style="height:1px;background:${sepColor}"></div>
+        <button data-act="lg" class="w-full text-left px-2.5 py-1.5 rounded-lg ${hoverCls} flex items-center justify-between cursor-pointer"><span>Liquid Glass</span>${folder.liquidGlass ? chk : ''}</button>
+        <button data-act="snap" class="w-full text-left px-2.5 py-1.5 rounded-lg ${hoverCls} flex items-center justify-between cursor-pointer"><span>Сетка Windows</span>${state.snapToGrid ? chk : ''}</button>
+        ${state.folders.length > 1 ? `<div class="my-1 mx-2" style="height:1px;background:${sepColor}"></div><button data-act="del" class="w-full text-left px-2.5 py-1.5 rounded-lg ${hoverCls} text-red-400 cursor-pointer">Удалить папку</button>` : ''}
+      `;
+
+      const sRect = stage.getBoundingClientRect();
+      ctxMenu.classList.remove('hidden');
+      const left = Math.min(sRect.width - ctxMenu.offsetWidth - 8, Math.max(8, clientX - sRect.left));
+      const top = Math.min(sRect.height - ctxMenu.offsetHeight - 8, Math.max(8, clientY - sRect.top));
+      ctxMenu.style.left = left + 'px';
+      ctxMenu.style.top = top + 'px';
+
+      ctxMenu.querySelectorAll('button').forEach(b => {
+        b.onclick = () => {
+          const act = b.dataset.act;
+          hideContextMenu();
+          if (act === 'expand') openExpanded(folder, wrapEl);
+          else if (act === 'new') createNewFolder();
+          else if (act === 'lg') { folder.liquidGlass = !folder.liquidGlass; renderFolders(); syncSettingsUI(); }
+          else if (act === 'snap') { state.snapToGrid = !state.snapToGrid; syncSettingsUI(); }
+          else if (act === 'del') {
+            state.folders = state.folders.filter(x => x.id !== folder.id);
+            state.selectedId = state.folders[0].id;
+            renderFolders(); syncSettingsUI();
+          }
+        };
+      });
+    }
+
+    function hideContextMenu() { ctxMenu.classList.add('hidden'); }
+    stage.addEventListener('pointerdown', e => { if (!ctxMenu.contains(e.target)) hideContextMenu(); });
+
+    // ---------------- Settings Sync (Dynamically Themed to Selected Folder) ----------------
+    const settingsCard = document.getElementById('settingsCard');
+    const folderNameInput = document.getElementById('folderNameInput');
+    const transparencySlider = document.getElementById('transparencySlider');
+    const radiusSlider = document.getElementById('radiusSlider');
+    const fpsSlider = document.getElementById('fpsSlider');
+
+    function setPill(el, on) {
+      el.classList.toggle('on', on);
+      el.style.background = on ? '#3b82f6' : 'rgba(148,163,184,0.32)';
+      el.style.border = on ? '1px solid #60a5fa' : '1px solid rgba(148,163,184,0.28)';
+    }
+
+    function syncSettingsUI() {
+      const f = getSelectedFolder();
+      const light = isLightColor(f.hex);
+      const c = hexToRgb(f.hex);
+
+      settingsCard.style.backgroundColor = `rgba(${c.r},${c.g},${c.b},0.90)`;
+      settingsCard.style.borderColor = light ? 'rgba(15,23,42,0.16)' : 'rgba(255,255,255,0.16)';
+      settingsCard.style.color = light ? '#0f172a' : '#f3f4f6';
+
+      const divColor = light ? 'rgba(15,23,42,0.12)' : 'rgba(255,255,255,0.12)';
+      ['settingsHeaderBorder', 'settingsMidBorder', 'settingsFooterBorder'].forEach(id => {
+        document.getElementById(id).style.borderColor = divColor;
+      });
+      settingsCard.querySelectorAll('.settings-muted').forEach(el => {
+        el.style.color = light ? 'rgba(30,41,59,0.72)' : 'rgba(203,213,225,0.78)';
+      });
+      settingsCard.querySelectorAll('.grid-preset, .stepper-btn').forEach(btn => {
+        const active = (btn.dataset.grid === `${f.cols}x${f.rows}`);
+        btn.style.background = active ? '#2563eb' : (light ? 'rgba(15,23,42,0.09)' : 'rgba(255,255,255,0.11)');
+        btn.style.color = active ? '#ffffff' : (light ? '#0f172a' : '#f1f5f9');
+      });
+
+      folderNameInput.value = f.name;
+      document.getElementById('colsReadout').textContent = f.cols;
+      document.getElementById('rowsReadout').textContent = f.rows;
+      transparencySlider.value = f.transparency;
+      document.getElementById('transparencyVal').textContent = `${f.transparency}%`;
+      radiusSlider.value = f.cornerRadius;
+      document.getElementById('radiusVal').textContent = f.cornerRadius;
+      fpsSlider.value = state.liquidGlassFps;
+      document.getElementById('fpsVal').textContent = `${state.liquidGlassFps} FPS`;
+      document.getElementById('fpsLiveBadge').textContent = f.liquidGlass ? `${state.liquidGlassFps} FPS` : '0% ЦП';
+      document.getElementById('fpsRow').style.display = f.liquidGlass ? 'grid' : 'none';
+
+      setPill(document.getElementById('toggleLiquidGlass'), f.liquidGlass);
+      setPill(document.getElementById('toggleRim'), f.rim);
+      setPill(document.getElementById('toggleTiles'), f.tileBg);
+      setPill(document.getElementById('toggleGrid'), state.snapToGrid);
+    }
+
+    function createNewFolder() {
+      const f = getSelectedFolder();
+      const idx = state.folders.length + 1;
+      const dims = getFolderDims(f);
+      const newX = Math.min(stage.clientWidth - dims.w - 10, f.x + dims.w + 18);
+      const nf = {
+        ...f,
+        id: 'f' + Date.now(),
+        name: `Папка ${idx}`,
+        x: newX > stage.clientWidth - dims.w - 12 ? 24 : newX,
+        y: newX > stage.clientWidth - dims.w - 12 ? Math.min(stage.clientHeight - dims.h - 10, f.y + 40) : f.y,
+        items: ['telegram', 'yandex', 'terminal', 'notepad', 'explorer']
+      };
+      state.folders.push(nf);
+      state.selectedId = nf.id;
+      renderFolders();
+      syncSettingsUI();
+    }
+
+    // Wire settings events
+    document.getElementById('newFolderBtn').onclick = createNewFolder;
+    folderNameInput.oninput = e => { getSelectedFolder().name = e.target.value || 'Папка'; };
+
+    document.querySelectorAll('.grid-preset').forEach(btn => {
+      btn.onclick = () => {
+        const [c, r] = btn.dataset.grid.split('x').map(Number);
+        const f = getSelectedFolder();
+        f.cols = c; f.rows = r;
+        renderFolders(); syncSettingsUI();
+      };
+    });
+    document.getElementById('colMinus').onclick = () => { const f = getSelectedFolder(); f.cols = Math.max(2, f.cols - 1); renderFolders(); syncSettingsUI(); };
+    document.getElementById('colPlus').onclick = () => { const f = getSelectedFolder(); f.cols = Math.min(4, f.cols + 1); renderFolders(); syncSettingsUI(); };
+    document.getElementById('rowMinus').onclick = () => { const f = getSelectedFolder(); f.rows = Math.max(2, f.rows - 1); renderFolders(); syncSettingsUI(); };
+    document.getElementById('rowPlus').onclick = () => { const f = getSelectedFolder(); f.rows = Math.min(4, f.rows + 1); renderFolders(); syncSettingsUI(); };
+
+    document.querySelectorAll('.swatch').forEach(b => {
+      b.onclick = () => {
+        getSelectedFolder().hex = b.dataset.hex;
+        renderFolders(); syncSettingsUI();
+      };
+    });
+    document.getElementById('customColorInput').oninput = e => {
+      getSelectedFolder().hex = e.target.value;
+      renderFolders(); syncSettingsUI();
+    };
+
+    transparencySlider.oninput = e => {
+      getSelectedFolder().transparency = Number(e.target.value);
+      document.getElementById('transparencyVal').textContent = `${e.target.value}%`;
+      if (!getSelectedFolder().liquidGlass) renderFolders();
+    };
+    radiusSlider.oninput = e => {
+      getSelectedFolder().cornerRadius = Number(e.target.value);
+      document.getElementById('radiusVal').textContent = e.target.value;
+      if (!getSelectedFolder().liquidGlass) renderFolders();
+    };
+    fpsSlider.oninput = e => {
+      state.liquidGlassFps = Number(e.target.value);
+      syncSettingsUI();
+    };
+
+    document.getElementById('toggleLiquidGlass').onclick = () => { const f = getSelectedFolder(); f.liquidGlass = !f.liquidGlass; renderFolders(); syncSettingsUI(); };
+    document.getElementById('toggleRim').onclick = () => { const f = getSelectedFolder(); f.rim = !f.rim; if (!f.liquidGlass) renderFolders(); syncSettingsUI(); };
+    document.getElementById('toggleTiles').onclick = () => { const f = getSelectedFolder(); f.tileBg = !f.tileBg; renderFolders(); syncSettingsUI(); };
+    document.getElementById('toggleGrid').onclick = () => { state.snapToGrid = !state.snapToGrid; syncSettingsUI(); };
+
+    // ---------------- Animation Loop (respects configured Liquid Glass FPS!) ----------------
+    let lastGlassDraw = 0;
+    function tick(now) {
+      wpTime = now * 0.001;
+      drawWallpaper(wpTime);
+
+      const minInterval = 1000 / Math.max(5, state.liquidGlassFps);
+      if (now - lastGlassDraw >= minInterval) {
+        lastGlassDraw = now;
+        document.querySelectorAll('.glass-canvas').forEach(cv => {
+          const folder = state.folders.find(f => f.id === cv.dataset.fid);
+          if (folder && folder.liquidGlass) {
+            renderGlassForFolder(folder, cv);
+          }
+        });
+      }
+      requestAnimationFrame(tick);
+    }
+
+    window.addEventListener('resize', resizeWallpaper);
+    resizeWallpaper();
+    renderFolders();
+    syncSettingsUI();
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>

@@ -1,0 +1,74 @@
+<Window x:Class="WinFolders.Windows.FolderWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shaders="clr-namespace:WinFolders.Shaders"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        AllowDrop="True"
+        DragOver="Window_DragOver"
+        DragLeave="Window_DragLeave"
+        Drop="Window_Drop"
+        MouseLeftButtonDown="Window_MouseLeftButtonDown"
+        MouseMove="Window_MouseMove"
+        MouseLeftButtonUp="Window_MouseLeftButtonUp">
+    <Grid x:Name="WindowAnimRoot" RenderTransformOrigin="0.5,0.5">
+        <Grid.RenderTransform>
+            <ScaleTransform x:Name="FolderMorphScale" ScaleX="1.0" ScaleY="1.0"/>
+        </Grid.RenderTransform>
+        <!-- GPU HLSL Liquid Glass refraction layer (active when LiquidGlassEnabled = true) -->
+        <Image x:Name="LiquidGlassLayer"
+               Stretch="Fill"
+               IsHitTestVisible="False"
+               Visibility="Collapsed">
+            <Image.Effect>
+                <shaders:LiquidGlassEffect x:Name="GlassShader"/>
+            </Image.Effect>
+        </Image>
+
+        <!-- Pure anti-aliased Border (also acts as hit-test surface and fallback background) -->
+        <Border x:Name="RootBorder"
+                CornerRadius="28"
+                BorderThickness="1"
+                BorderBrush="#2EFFFFFF"
+                Background="#4D121216">
+            <Grid x:Name="RootContainer">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <TextBlock x:Name="TitleText"
+                           Grid.Row="0"
+                           Visibility="Collapsed"
+                           HorizontalAlignment="Center"
+                           Margin="8,6,8,0"
+                           FontSize="12"
+                           FontWeight="SemiBold"
+                           Foreground="#E6FFFFFF"
+                           TextTrimming="CharacterEllipsis"/>
+
+                <Grid x:Name="ItemsGrid" Grid.Row="1"/>
+
+                <!-- Drop highlight overlay -->
+                <Border x:Name="DropOverlay"
+                        Grid.RowSpan="2"
+                        Visibility="Collapsed"
+                        CornerRadius="28"
+                        Background="#442563EB"
+                        BorderBrush="#CC60A5FA"
+                        BorderThickness="2"
+                        IsHitTestVisible="False">
+                    <TextBlock Text="+ Добавить в папку"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Foreground="White"/>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>
