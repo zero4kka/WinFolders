@@ -20,10 +20,13 @@ public partial class App : System.Windows.Application
     private GlobalHotkeyHelper? _hotkeyHelper;
     private DispatcherTimer? _saveDebounceTimer;
     private DispatcherTimer? _fullscreenCheckTimer;
-    private DispatcherTimer? _sharedLiquidGlassTimer;
+    private readonly Stopwatch _liquidGlassClock = Stopwatch.StartNew();
+    private double _lastLiquidGlassCaptureMs;
+    private bool _isLiquidGlassLoopAttached;
     private bool _hasPendingSave;
     private bool _isOverlayMode;
     private readonly List<FolderWindow> _folderWindows = [];
+    private readonly List<ExpandedFolderWindow> _expandedWindows = [];
     private readonly Dictionary<string, FolderSettingsWindow> _openSettings = [];
     private AppSettingsWindow? _appSettingsWindow;
     private UpdateWindow? _updateWindow;
@@ -120,12 +123,16 @@ public partial class App : System.Windows.Application
         _fullscreenCheckTimer.Tick += OnFullscreenCheckTick;
         _fullscreenCheckTimer.Start();
 
-        _sharedLiquidGlassTimer = new DispatcherTimer(DispatcherPriority.Render);
-        _sharedLiquidGlassTimer.Tick += OnSharedLiquidGlassTick;
-
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
 
         Config = ConfigService.LoadOrCreate();
+        if (!Config.LiquidGlassVSyncMigrated)
+        {
+            // One-time upgrade from legacy 25 FPS DispatcherTimer default to smooth 60 FPS VSync pacing
+            if (Config.LiquidGlassFps == 25) Config.LiquidGlassFps = 60;
+            Config.LiquidGlassVSyncMigrated = true;
+            SaveConfig();
+        }
         LocalizationService.SetLanguage(Config.Language);
         UpdateSharedLiquidGlassTimer();
 
@@ -254,6 +261,7 @@ public partial class App : System.Windows.Application
 
         if (elevated)
         {
+            UpdateSharedLiquidGlassTimer();
             ToastNotificationWindow.ShowToast(
                 LocalizationService.T("Папки поверх окон · Ctrl+Alt+Space чтобы вернуть", "Folders on top · Press Ctrl+Alt+Space to dismiss"),
                 1800);
@@ -295,52 +303,118 @@ public partial class App : System.Windows.Application
         }, DispatcherPriority.Background);
     }
 
-    private void OnSharedLiquidGlassTick(object? sender, EventArgs e)
+    public void RegisterExpandedWindow(ExpandedFolderWindow win)
+    {
+        if (!_expandedWindows.Contains(win))
+        {
+            _expandedWindows.Add(win);
+            UpdateSharedLiquidGlassTimer();
+        }
+    }
+
+    public void UnregisterExpandedWindow(ExpandedFolderWindow win)
+    {
+        _expandedWindows.Remove(win);
+        UpdateSharedLiquidGlassTimer();
+    }
+
+    private void OnCompositionTargetRendering(object? sender, EventArgs e)
     {
         bool anyActive = false;
+        bool boostFullRate = _isOverlayMode || _expandedWindows.Count > 0;
+
         foreach (var fw in _folderWindows)
         {
             if (fw.Folder.LiquidGlassEnabled)
             {
                 anyActive = true;
+                if (fw.IsDraggingWindow) boostFullRate = true;
+            }
+        }
+
+        if (!anyActive && _expandedWindows.Count == 0)
+        {
+            DetachLiquidGlassLoop();
+            return;
+        }
+
+        // Exact VSync-aligned frame pacer using high-resolution Stopwatch (eliminates 15.6ms DispatcherTimer jitter).
+        // Automatically boosts to full VSync (up to 120 FPS) while dragging, in Overlay mode, or while expanded.
+        int targetFps = boostFullRate
+            ? Math.Max(Math.Clamp(Config.LiquidGlassFps, 15, 120), 120)
+            : Math.Clamp(Config.LiquidGlassFps, 15, 120);
+
+        double minIntervalMs = 1000.0 / targetFps;
+        double nowMs = _liquidGlassClock.Elapsed.TotalMilliseconds;
+        // Small 1.5ms tolerance so 60Hz VSync frames (~16.67ms) never skip every other tick
+        if (nowMs - _lastLiquidGlassCaptureMs < minIntervalMs - 1.5)
+        {
+            return;
+        }
+        _lastLiquidGlassCaptureMs = nowMs;
+
+        foreach (var fw in _folderWindows)
+        {
+            if (fw.Folder.LiquidGlassEnabled)
+            {
                 fw.OnSharedLiquidGlassTick();
             }
         }
 
-        if (!anyActive)
+        for (int i = _expandedWindows.Count - 1; i >= 0; i--)
         {
-            _sharedLiquidGlassTimer?.Stop();
+            _expandedWindows[i].OnSharedLiquidGlassTick();
         }
     }
 
     private void OnFullscreenCheckTick(object? sender, EventArgs e)
     {
         bool pauseEnabled = Config.PauseLiquidGlassInFullscreen;
+        bool anyUnpaused = _expandedWindows.Count > 0;
+
         foreach (var fw in _folderWindows)
         {
             if (!fw.Folder.LiquidGlassEnabled) continue;
 
-            bool shouldPause = pauseEnabled && FullscreenDetector.IsFullscreenActiveForWindow(fw);
+            // Never freeze Liquid Glass while folders are elevated on top of other windows (Ctrl+Alt+Space)
+            // or while the user is actively dragging the folder.
+            bool shouldPause = !_isOverlayMode &&
+                               !fw.IsDraggingWindow &&
+                               pauseEnabled &&
+                               FullscreenDetector.IsFullscreenActiveForWindow(fw);
             fw.SetLiquidGlassPaused(shouldPause);
+            if (!shouldPause) anyUnpaused = true;
         }
+
+        if (anyUnpaused)
+            UpdateSharedLiquidGlassTimer();
+        else
+            DetachLiquidGlassLoop();
     }
 
     public void UpdateSharedLiquidGlassTimer()
     {
-        if (_sharedLiquidGlassTimer == null) return;
-
-        bool anyEnabled = Config.Folders.Any(f => f.LiquidGlassEnabled);
+        bool anyEnabled = Config.Folders.Any(f => f.LiquidGlassEnabled) || _expandedWindows.Count > 0;
         if (!anyEnabled)
         {
-            _sharedLiquidGlassTimer.Stop();
+            DetachLiquidGlassLoop();
             return;
         }
 
-        int fps = Math.Clamp(Config.LiquidGlassFps, 5, 60);
-        _sharedLiquidGlassTimer.Interval = TimeSpan.FromMilliseconds(1000.0 / fps);
-        if (!_sharedLiquidGlassTimer.IsEnabled)
+        if (!_isLiquidGlassLoopAttached)
         {
-            _sharedLiquidGlassTimer.Start();
+            _lastLiquidGlassCaptureMs = 0;
+            CompositionTarget.Rendering += OnCompositionTargetRendering;
+            _isLiquidGlassLoopAttached = true;
+        }
+    }
+
+    private void DetachLiquidGlassLoop()
+    {
+        if (_isLiquidGlassLoopAttached)
+        {
+            CompositionTarget.Rendering -= OnCompositionTargetRendering;
+            _isLiquidGlassLoopAttached = false;
         }
     }
 
@@ -349,7 +423,7 @@ public partial class App : System.Windows.Application
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         _hotkeyHelper?.Dispose();
         _fullscreenCheckTimer?.Stop();
-        _sharedLiquidGlassTimer?.Stop();
+        DetachLiquidGlassLoop();
         FlushConfigSave();
         if (_trayIcon != null)
         {
@@ -577,7 +651,7 @@ public partial class App : System.Windows.Application
 
     public void SetLiquidGlassFps(int fps)
     {
-        Config.LiquidGlassFps = Math.Clamp(fps, 5, 60);
+        Config.LiquidGlassFps = Math.Clamp(fps, 15, 120);
         UpdateSharedLiquidGlassTimer();
         SaveConfig();
     }

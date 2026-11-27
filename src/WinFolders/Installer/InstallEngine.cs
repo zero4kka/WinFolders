@@ -452,7 +452,8 @@ public static class InstallEngine
                 root = new JsonObject
                 {
                     ["LockPositions"] = false,
-                    ["LiquidGlassFps"] = 25,
+                    ["LiquidGlassFps"] = 60,
+                    ["LiquidGlassVSyncMigrated"] = true,
                     ["PauseLiquidGlassInFullscreen"] = true,
                     ["Folders"] = new JsonArray
                     {

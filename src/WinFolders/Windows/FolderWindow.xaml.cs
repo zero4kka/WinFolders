@@ -25,6 +25,8 @@ public partial class FolderWindow : Window
     private bool _hasCapturedGlassFrame;
     private bool _isLiquidGlassPaused;
     private bool _isDragging;
+    public bool IsDraggingWindow => _isDragging;
+    public bool IsLiquidGlassPaused => _isLiquidGlassPaused;
     private bool _isApplyingLayout;
     private bool _layoutQueued;
     private string? _lastMenuThemeHex;
@@ -77,12 +79,21 @@ public partial class FolderWindow : Window
 
     private void OnLocationChanged(object? sender, EventArgs e)
     {
-        if (_isDragging && _app.Config.SnapToWindowsGrid && _snapGhost != null && IsLoaded)
+        if (!_isDragging || !IsLoaded) return;
+
+        if (_app.Config.SnapToWindowsGrid && _snapGhost != null)
         {
             var dpi = VisualTreeHelper.GetDpi(this);
             var metrics = DesktopGridHelper.GetMetricsForPoint(Left + Width / 2.0, Top + Height / 2.0, dpi);
             var (snappedLeft, snappedTop) = DesktopGridHelper.SnapPositionToGrid(Left, Top, Width, Height, metrics);
             _snapGhost.UpdateTarget(snappedLeft, snappedTop, Width, Height, Folder.CornerRadius);
+        }
+
+        // Capture immediately on every physical move event during DragMove() so refracted objects
+        // behind the glass track pixel-for-pixel with zero lag.
+        if (Folder.LiquidGlassEnabled && !_isLiquidGlassPaused)
+        {
+            CaptureLiquidGlassFrame();
         }
     }
 
@@ -282,7 +293,7 @@ public partial class FolderWindow : Window
             opacity);
 
         double rimStrength = Folder.ShowRimAndBorder ? (isLight ? 0.62 : 0.85) : 0.25;
-        GlassShader.OpticalParams = new System.Windows.Media.Media3D.Point4D(24.0, 2.4, 3.0, rimStrength);
+        GlassShader.OpticalParams = new System.Windows.Media.Media3D.Point4D(20.0, 3.0, 2.2, rimStrength);
 
         if (!IsLoaded) return;
 

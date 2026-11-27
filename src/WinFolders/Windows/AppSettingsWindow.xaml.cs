@@ -98,7 +98,7 @@ public partial class AppSettingsWindow : Window
         LockPosCheck.IsChecked = _app.Config.LockPositions;
         PauseFsCheck.IsChecked = _app.Config.PauseLiquidGlassInFullscreen;
 
-        int fps = Math.Clamp(_app.Config.LiquidGlassFps, 5, 60);
+        int fps = Math.Clamp(_app.Config.LiquidGlassFps, 15, 120);
         FpsSlider.Value = fps;
         FpsValText.Text = $"{fps} FPS";
     }

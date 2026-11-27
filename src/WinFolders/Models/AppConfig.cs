@@ -6,7 +6,8 @@ public class AppConfig
 {
     public bool LockPositions { get; set; } = false;
     public bool SnapToWindowsGrid { get; set; } = true;
-    public int LiquidGlassFps { get; set; } = 25;
+    public int LiquidGlassFps { get; set; } = 60;
+    public bool LiquidGlassVSyncMigrated { get; set; } = false;
     public bool PauseLiquidGlassInFullscreen { get; set; } = true;
     public bool EnableOverlayHotkey { get; set; } = true;
     public bool AutoCheckUpdates { get; set; } = true;

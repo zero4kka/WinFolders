@@ -21,6 +21,7 @@
         <!-- GPU HLSL Liquid Glass refraction layer (active when LiquidGlassEnabled = true) -->
         <Image x:Name="LiquidGlassLayer"
                Stretch="Fill"
+               RenderOptions.BitmapScalingMode="HighQuality"
                IsHitTestVisible="False"
                Visibility="Collapsed">
             <Image.Effect>

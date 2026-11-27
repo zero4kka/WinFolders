@@ -21,6 +21,8 @@ public partial class ExpandedFolderWindow : Window
     private readonly FolderWindow _ownerFolderWindow;
     private readonly FolderModel _folder;
     private readonly App _app;
+    private LiveBackdropCapturer? _liveCapturer;
+    private bool _liveCaptureReady;
     private bool _suppressDeactivateClose;
     private double _originOffsetX;
     private double _originOffsetY;
@@ -36,13 +38,49 @@ public partial class ExpandedFolderWindow : Window
         _folder = ownerFolderWindow.Folder;
         _app = app;
 
-        SourceInitialized += (_, _) => DesktopWindowHelper.HideFromAltTab(this);
+        RenderOptions.SetBitmapScalingMode(LiquidGlassBackdrop, BitmapScalingMode.HighQuality);
+
+        SourceInitialized += (_, _) =>
+        {
+            DesktopWindowHelper.HideFromAltTab(this);
+            if (_folder.LiquidGlassEnabled)
+            {
+                LiveBackdropCapturer.SetExcludeFromCapture(this, true);
+                _liveCapturer = new LiveBackdropCapturer();
+                _app.RegisterExpandedWindow(this);
+            }
+        };
         SizeChanged += (_, _) => UpdateClip();
         Loaded += OnLoaded;
+        Closed += (_, _) =>
+        {
+            _liveCaptureReady = false;
+            _app.UnregisterExpandedWindow(this);
+            _liveCapturer?.Dispose();
+            _liveCapturer = null;
+        };
 
         ComputeBounds();
         CaptureBackdropBeforeShow();
         ApplyStyleAndRender();
+    }
+
+    public void OnSharedLiquidGlassTick()
+    {
+        if (!_liveCaptureReady || _closing || !_folder.LiquidGlassEnabled || _liveCapturer == null || !IsVisible)
+            return;
+
+        if (_liveCapturer.CaptureBehindWindow(this, insetDip: 2) && _liveCapturer.Bitmap != null)
+        {
+            if (!ReferenceEquals(LiquidGlassBackdrop.Source, _liveCapturer.Bitmap))
+            {
+                LiquidGlassBackdrop.Source = _liveCapturer.Bitmap;
+            }
+            if (LiquidGlassBackdrop.Visibility != Visibility.Visible)
+            {
+                LiquidGlassBackdrop.Visibility = Visibility.Visible;
+            }
+        }
     }
 
     private void ComputeBounds()
@@ -143,7 +181,12 @@ public partial class ExpandedFolderWindow : Window
 
         sx.Completed += (_, _) =>
         {
-            if (!_closing) ClipHost.CacheMode = null;
+            if (!_closing)
+            {
+                ClipHost.CacheMode = null;
+                _liveCaptureReady = true;
+                OnSharedLiquidGlassTick();
+            }
         };
 
         PopupScale.BeginAnimation(ScaleTransform.ScaleXProperty, sx);

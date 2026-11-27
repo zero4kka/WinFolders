@@ -8,7 +8,9 @@ namespace WinFolders.Native;
 
 /// <summary>
 /// Zero-allocation reusable screen region capturer using a single persistent GDI DIBSection
-/// and WPF WriteableBitmap, designed for smooth 25 FPS Liquid Glass backdrop refraction.
+/// and WPF WriteableBitmap.
+/// Uses exact Win32 GetWindowRect physical coordinates (zero DPI rounding drift or DragMove lag)
+/// and SIMD byte comparison to skip WPF GPU re-uploads when pixels behind the window are unchanged.
 /// </summary>
 public sealed class LiveBackdropCapturer : IDisposable
 {
@@ -17,6 +19,15 @@ public sealed class LiveBackdropCapturer : IDisposable
     private const uint DIB_RGB_COLORS = 0;
     private const uint WDA_NONE = 0x00000000;
     private const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct BITMAPINFOHEADER
@@ -46,6 +57,10 @@ public sealed class LiveBackdropCapturer : IDisposable
 
     [DllImport("user32.dll")]
     private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
 
     [DllImport("gdi32.dll")]
     private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
@@ -94,6 +109,7 @@ public sealed class LiveBackdropCapturer : IDisposable
     private int _widthPx;
     private int _heightPx;
     private WriteableBitmap? _targetBitmap;
+    private bool _hasUploadedInitialFrame;
     private bool _disposed;
 
     public WriteableBitmap? Bitmap => _targetBitmap;
@@ -107,18 +123,39 @@ public sealed class LiveBackdropCapturer : IDisposable
 
     /// <summary>
     /// Captures the live desktop pixels directly behind the given window into the reusable WriteableBitmap.
-    /// Returns true if a valid frame was copied; never throws on locked/headless desktops.
+    /// Uses exact Win32 physical window coordinates (optionally inset by insetDip for windows with drop margins).
+    /// Skips WPF WriteableBitmap dirty-rect upload when the captured frame is byte-identical to the previous frame.
     /// </summary>
-    public unsafe bool CaptureBehindWindow(Window window)
+    public unsafe bool CaptureBehindWindow(Window window, double insetDip = 0, bool forceUpload = false)
     {
         if (_disposed || !window.IsVisible || window.ActualWidth <= 0 || window.ActualHeight <= 0)
             return false;
 
-        var dpi = VisualTreeHelper.GetDpi(window);
-        int srcX = (int)Math.Round(window.Left * dpi.DpiScaleX);
-        int srcY = (int)Math.Round(window.Top * dpi.DpiScaleY);
-        int wPx = Math.Max(1, (int)Math.Round(window.ActualWidth * dpi.DpiScaleX));
-        int hPx = Math.Max(1, (int)Math.Round(window.ActualHeight * dpi.DpiScaleY));
+        int srcX;
+        int srcY;
+        int wPx;
+        int hPx;
+
+        var hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd != IntPtr.Zero && GetWindowRect(hwnd, out RECT rect))
+        {
+            var dpi = VisualTreeHelper.GetDpi(window);
+            int insetX = insetDip > 0 ? (int)Math.Round(insetDip * dpi.DpiScaleX) : 0;
+            int insetY = insetDip > 0 ? (int)Math.Round(insetDip * dpi.DpiScaleY) : 0;
+
+            srcX = rect.Left + insetX;
+            srcY = rect.Top + insetY;
+            wPx = Math.Max(1, (rect.Right - rect.Left) - insetX * 2);
+            hPx = Math.Max(1, (rect.Bottom - rect.Top) - insetY * 2);
+        }
+        else
+        {
+            var dpi = VisualTreeHelper.GetDpi(window);
+            srcX = (int)Math.Round((window.Left + insetDip) * dpi.DpiScaleX);
+            srcY = (int)Math.Round((window.Top + insetDip) * dpi.DpiScaleY);
+            wPx = Math.Max(1, (int)Math.Round((window.ActualWidth - insetDip * 2) * dpi.DpiScaleX));
+            hPx = Math.Max(1, (int)Math.Round((window.ActualHeight - insetDip * 2) * dpi.DpiScaleY));
+        }
 
         EnsureBuffers(wPx, hPx);
         if (_memDc == IntPtr.Zero || _dibBits == IntPtr.Zero || _targetBitmap == null)
@@ -139,12 +176,27 @@ public sealed class LiveBackdropCapturer : IDisposable
 
         if (!ok) return false;
 
+        int byteCount = checked(wPx * hPx * 4);
+
+        // Fast SIMD equality check against existing WPF backbuffer:
+        // when the pixels behind the folder haven't changed, skip Lock/AddDirtyRect/Unlock completely
+        // so WPF does zero GPU shader re-rendering while staying ready for 60-120 FPS motion.
+        if (_hasUploadedInitialFrame && !forceUpload)
+        {
+            var srcSpan = new ReadOnlySpan<byte>((void*)_dibBits, byteCount);
+            var dstSpan = new ReadOnlySpan<byte>((void*)_targetBitmap.BackBuffer, byteCount);
+            if (srcSpan.SequenceEqual(dstSpan))
+            {
+                return true;
+            }
+        }
+
         _targetBitmap.Lock();
         try
         {
-            long bytes = (long)wPx * hPx * 4;
-            Buffer.MemoryCopy((void*)_dibBits, (void*)_targetBitmap.BackBuffer, bytes, bytes);
+            Buffer.MemoryCopy((void*)_dibBits, (void*)_targetBitmap.BackBuffer, byteCount, byteCount);
             _targetBitmap.AddDirtyRect(new Int32Rect(0, 0, wPx, hPx));
+            _hasUploadedInitialFrame = true;
         }
         finally
         {
@@ -193,6 +245,7 @@ public sealed class LiveBackdropCapturer : IDisposable
             _widthPx = wPx;
             _heightPx = hPx;
             _targetBitmap = new WriteableBitmap(wPx, hPx, 96, 96, PixelFormats.Bgr32, null);
+            _hasUploadedInitialFrame = false;
         }
         finally
         {
@@ -220,6 +273,7 @@ public sealed class LiveBackdropCapturer : IDisposable
         _dibBits = IntPtr.Zero;
         _widthPx = 0;
         _heightPx = 0;
+        _hasUploadedInitialFrame = false;
     }
 
     public void Dispose()

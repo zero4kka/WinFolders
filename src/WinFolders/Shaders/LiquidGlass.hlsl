@@ -2,8 +2,8 @@
 // Features:
 //  - Isotropic Rounded-Rect Signed Distance Field (SDF) with subpixel anti-aliasing
 //  - Curved glass bevel refraction (physical lens edge distortion)
-//  - RGB chromatic dispersion along the curved rim
-//  - 9-tap frosted glass blur
+//  - Smooth anti-aliased RGB chromatic dispersion along the curved rim
+//  - 13-tap 2-ring Gaussian frosted glass blur (eliminates ringing/aliasing on sharp text & icons)
 //  - Dual-edge specular rim highlights (top-left bright key + bottom-right soft fill)
 //  - User-controlled tint color & transparency
 
@@ -34,21 +34,33 @@ float2 calcNormal(float2 p, float2 b, float r)
     return g / len;
 }
 
+float2 clampUv(float2 uv)
+{
+    return clamp(uv, float2(0.002, 0.002), float2(0.998, 0.998));
+}
+
 float3 sampleBlurred(float2 uv, float2 texelStep)
 {
-    // Fast 9-tap Gaussian-weighted blur centered at refracted UV
-    float3 c = tex2D(input, saturate(uv)).rgb * 0.24;
+    // 13-tap dual-ring Gaussian blur — stays silky smooth on both soft wallpapers and sharp UI/icons/text
+    float3 c = tex2D(input, clampUv(uv)).rgb * 0.18;
 
-    c += tex2D(input, saturate(uv + float2( texelStep.x,  0.0))).rgb * 0.11;
-    c += tex2D(input, saturate(uv + float2(-texelStep.x,  0.0))).rgb * 0.11;
-    c += tex2D(input, saturate(uv + float2( 0.0,  texelStep.y))).rgb * 0.11;
-    c += tex2D(input, saturate(uv + float2( 0.0, -texelStep.y))).rgb * 0.11;
+    float2 r1 = texelStep * 0.50;
+    c += tex2D(input, clampUv(uv + float2( r1.x,  0.0))).rgb * 0.11;
+    c += tex2D(input, clampUv(uv + float2(-r1.x,  0.0))).rgb * 0.11;
+    c += tex2D(input, clampUv(uv + float2( 0.0,  r1.y))).rgb * 0.11;
+    c += tex2D(input, clampUv(uv + float2( 0.0, -r1.y))).rgb * 0.11;
 
     float2 d = texelStep * 0.78;
-    c += tex2D(input, saturate(uv + float2( d.x,  d.y))).rgb * 0.08;
-    c += tex2D(input, saturate(uv + float2(-d.x,  d.y))).rgb * 0.08;
-    c += tex2D(input, saturate(uv + float2( d.x, -d.y))).rgb * 0.08;
-    c += tex2D(input, saturate(uv + float2(-d.x, -d.y))).rgb * 0.08;
+    c += tex2D(input, clampUv(uv + float2( d.x,  d.y))).rgb * 0.065;
+    c += tex2D(input, clampUv(uv + float2(-d.x,  d.y))).rgb * 0.065;
+    c += tex2D(input, clampUv(uv + float2( d.x, -d.y))).rgb * 0.065;
+    c += tex2D(input, clampUv(uv + float2(-d.x, -d.y))).rgb * 0.065;
+
+    float2 r2 = texelStep * 1.15;
+    c += tex2D(input, clampUv(uv + float2( r2.x,  0.0))).rgb * 0.03;
+    c += tex2D(input, clampUv(uv + float2(-r2.x,  0.0))).rgb * 0.03;
+    c += tex2D(input, clampUv(uv + float2( 0.0,  r2.y))).rgb * 0.03;
+    c += tex2D(input, clampUv(uv + float2( 0.0, -r2.y))).rgb * 0.03;
 
     return c;
 }
@@ -80,20 +92,21 @@ float4 main(float2 uv : TEXCOORD) : COLOR
     float lensCurve = (1.0 - t);
     float slope = lensCurve * lensCurve * (1.5 - 0.5 * lensCurve);
 
-    // Map interior UVs with safe margin into captured backdrop
+    // Map interior UVs smoothly into captured backdrop
     float refractPx = OpticalParams.x * slope;
     float2 refractUv = uv - (normal * refractPx) / size;
 
-    // Subtle frosted blur
-    float2 blurStep = float2(OpticalParams.y, OpticalParams.y) / size;
+    // Frosted blur slightly softens near the high-curvature rim to prevent aliasing on sharp objects
+    float edgeBlurBoost = 1.0 + slope * 0.35;
+    float2 blurStep = float2(OpticalParams.y * edgeBlurBoost, OpticalParams.y * edgeBlurBoost) / size;
     float3 refracted = sampleBlurred(refractUv, blurStep);
 
-    // Chromatic dispersion (prismatic R/B offset along the curved bevel edge)
+    // Smooth 2-tap chromatic dispersion (prismatic R/B offset without harsh jagged fringes on text/windows)
     float dispPx = OpticalParams.z * slope;
     float2 dispUv = (normal * dispPx) / size;
-    float rCh = tex2D(input, saturate(refractUv + dispUv)).r;
-    float bCh = tex2D(input, saturate(refractUv - dispUv)).b;
-    float dispMix = saturate(slope * 0.85);
+    float rCh = 0.5 * (tex2D(input, clampUv(refractUv + dispUv)).r + tex2D(input, clampUv(refractUv + dispUv * 0.5)).r);
+    float bCh = 0.5 * (tex2D(input, clampUv(refractUv - dispUv)).b + tex2D(input, clampUv(refractUv - dispUv * 0.5)).b);
+    float dispMix = saturate(slope * 0.72);
     float3 glassRgb = float3(
         lerp(refracted.r, rCh, dispMix),
         refracted.g,
@@ -101,7 +114,7 @@ float4 main(float2 uv : TEXCOORD) : COLOR
     );
 
     // Slight vibrance/brightness lift inside glass (classic Apple optical vibrancy)
-    glassRgb = saturate(glassRgb * 1.06 + 0.012);
+    glassRgb = saturate(glassRgb * 1.055 + 0.010);
 
     // Blend user's chosen tint color & opacity (0% transparency = solid, 100% = pure crystal lens)
     float tintAlpha = saturate(TintColor.a);
@@ -119,7 +132,6 @@ float4 main(float2 uv : TEXCOORD) : COLOR
     float rimStrength = OpticalParams.w;
     float specular = (rimThin * (omniRim + keySpec * 0.95 + fillSpec) + innerGlow * (0.06 + keySpec * 0.12)) * rimStrength;
 
-    // Reduce harsh white glare slightly if user chose pure solid 0% transparency on light theme
     float3 finalRgb = saturate(tinted + specular);
 
     // WPF expects premultiplied alpha output from Pixel Shaders
