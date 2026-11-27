@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WinFolders — Interactive Liquid Glass Preview</title>
+  <title>WinFolders — Превью</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     * { box-sizing: border-box; }
@@ -903,7 +903,7 @@
       document.getElementById('radiusVal').textContent = f.cornerRadius;
       fpsSlider.value = state.liquidGlassFps;
       document.getElementById('fpsVal').textContent = `${state.liquidGlassFps} FPS`;
-      document.getElementById('fpsLiveBadge').textContent = f.liquidGlass ? `${state.liquidGlassFps} FPS` : '0% ЦП';
+      document.getElementById('fpsLiveBadge').textContent = f.liquidGlass ? `${state.liquidGlassFps} FPS` : 'Выкл';
       document.getElementById('fpsRow').style.display = f.liquidGlass ? 'grid' : 'none';
 
       setPill(document.getElementById('toggleLiquidGlass'), f.liquidGlass);
