@@ -122,4 +122,25 @@ public class CoreLogicTests
             if (File.Exists(tempFile)) File.Delete(tempFile);
         }
     }
+
+    [Fact]
+    public void UpdateChecker_ComparesSemanticVersionsAccurately()
+    {
+        Assert.True(UpdateCheckerService.IsNewerVersion("1.2.0", "v1.2.1"));
+        Assert.True(UpdateCheckerService.IsNewerVersion("1.2.0", "v2.0.0-beta"));
+        Assert.False(UpdateCheckerService.IsNewerVersion("1.2.0", "v1.2.0"));
+        Assert.False(UpdateCheckerService.IsNewerVersion("1.2.0", "v1.1.9"));
+    }
+
+    [Fact]
+    public void LocalizationService_SwitchesRuAndEnCleanly()
+    {
+        LocalizationService.SetLanguage("ru");
+        Assert.True(LocalizationService.IsRussian);
+        Assert.Equal("Папка", LocalizationService.T("Папка", "Folder"));
+
+        LocalizationService.SetLanguage("en");
+        Assert.False(LocalizationService.IsRussian);
+        Assert.Equal("Folder", LocalizationService.T("Папка", "Folder"));
+    }
 }

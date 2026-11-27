@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using WinFolders.Models;
 using WinFolders.Native;
+using WinFolders.Services;
 using Color = System.Windows.Media.Color;
 using Cursors = System.Windows.Input.Cursors;
 
@@ -44,8 +45,28 @@ public partial class FolderSettingsWindow : Window
         LoadFromFolder();
         ItemsListBox.ItemsSource = _itemRows;
         RefreshItemsList();
+        ApplyLocalization();
         ApplyFolderThemeToSettings();
         _isInitializing = false;
+    }
+
+    public void ApplyLocalization()
+    {
+        Title = LocalizationService.T("Настройки папки", "Folder Settings");
+        NewFolderBtn.Content = LocalizationService.T("+ Папка", "+ Folder");
+        GridLabel.Text = LocalizationService.T("Сетка", "Grid");
+        ColorLabel.Text = LocalizationService.T("Цвет", "Color");
+        TransparencyLabel.Text = LocalizationService.T("Прозрачность", "Transparency");
+        SizeLabel.Text = LocalizationService.T("Размер", "Size");
+        RadiusLabel.Text = LocalizationService.T("Углы", "Corners");
+        SnapLabel.Text = LocalizationService.T("Выравнивание по сетке Windows", "Snap to Windows grid");
+        PauseFullscreenLabel.Text = LocalizationService.T("Пауза Liquid Glass на весь экран", "Pause Liquid Glass in fullscreen");
+        GlassLabel.Text = LocalizationService.T("Блик и рамка стекла", "Glass rim & border");
+        TilesLabel.Text = LocalizationService.T("Подложки под иконками", "Icon tile backgrounds");
+        ShowTitleLabel.Text = LocalizationService.T("Название на виджете", "Show folder title");
+        ItemsLabel.Text = LocalizationService.T("Приложения", "Apps");
+        AddFileBtn.Content = LocalizationService.T("+ Файл", "+ App");
+        AddDirBtn.Content = LocalizationService.T("+ Папка", "+ Folder");
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)

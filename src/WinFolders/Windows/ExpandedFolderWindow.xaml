@@ -53,6 +53,7 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
                 <!-- Header -->
@@ -125,6 +126,28 @@
                               HorizontalScrollBarVisibility="Disabled">
                     <WrapPanel x:Name="ItemsPanel" Orientation="Horizontal"/>
                 </ScrollViewer>
+
+                <!-- Sleek drop-to-remove pill (only visible while dragging an icon) -->
+                <Border x:Name="RemoveDropZone"
+                        Grid.Row="2"
+                        Visibility="Collapsed"
+                        AllowDrop="True"
+                        Margin="4,10,4,0"
+                        Padding="12,7"
+                        CornerRadius="12"
+                        Background="#32EF4444"
+                        BorderBrush="#88F87171"
+                        BorderThickness="1"
+                        DragOver="RemoveDropZone_DragOver"
+                        DragLeave="RemoveDropZone_DragLeave"
+                        Drop="RemoveDropZone_Drop">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                        <Path Data="M 1.5,1.5 L 8.5,8.5 M 8.5,1.5 L 1.5,8.5"
+                              Width="10" Height="10" Stretch="None" Stroke="#FCA5A5" StrokeThickness="1.5"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" Margin="0,0,7,0"/>
+                        <TextBlock x:Name="RemoveDropZoneText" Text="Перетащите сюда, чтобы убрать" FontSize="11.5" FontWeight="Medium" Foreground="#FECACA"/>
+                    </StackPanel>
+                </Border>
             </Grid>
         </Border>
     </Grid>

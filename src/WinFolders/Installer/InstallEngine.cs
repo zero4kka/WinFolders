@@ -181,15 +181,34 @@ public static class InstallEngine
         {
             try
             {
-                Process.Start(new ProcessStartInfo
+                bool needsElevation = !CanWriteToDirectory(installDir);
+                var psi = new ProcessStartInfo
                 {
                     FileName = "cmd.exe",
                     Arguments = $"/c timeout /t 2 /nobreak > nul & rmdir /s /q \"{installDir}\"",
-                    CreateNoWindow = true,
-                    UseShellExecute = false
-                });
+                    CreateNoWindow = !needsElevation,
+                    WindowStyle = ProcessWindowStyle.Hidden,
+                    UseShellExecute = needsElevation
+                };
+                if (needsElevation) psi.Verb = "runas";
+                Process.Start(psi);
             }
             catch { }
+        }
+    }
+
+    private static bool CanWriteToDirectory(string dir)
+    {
+        try
+        {
+            string probe = Path.Combine(dir, $".wf_probe_{Guid.NewGuid():N}");
+            using (File.Create(probe)) { }
+            File.Delete(probe);
+            return true;
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -197,7 +216,7 @@ public static class InstallEngine
     {
         using var key = Registry.CurrentUser.CreateSubKey(UninstallKeyPath);
         key.SetValue("DisplayName", "WinFolders");
-        key.SetValue("DisplayVersion", "1.1.0");
+        key.SetValue("DisplayVersion", UpdateCheckerService.CurrentVersion);
         key.SetValue("Publisher", "WinFolders");
         key.SetValue("InstallLocation", installDir);
         key.SetValue("DisplayIcon", exePath);

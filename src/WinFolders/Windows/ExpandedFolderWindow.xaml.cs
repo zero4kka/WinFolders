@@ -212,6 +212,10 @@ public partial class ExpandedFolderWindow : Window
 
         FolderTitleText.Text = _folder.Name;
         FolderTitleText.Foreground = textBrush;
+        AddButton.ToolTip = LocalizationService.T("Добавить приложение или ярлык", "Add app or shortcut");
+        SettingsButton.ToolTip = LocalizationService.T("Настройки папки", "Folder settings");
+        CloseButton.ToolTip = LocalizationService.T("Закрыть (Esc)", "Close (Esc)");
+        RemoveDropZoneText.Text = LocalizationService.T("Перетащите сюда, чтобы убрать", "Drop here to remove");
 
         StyleHeaderButton(AddButton, isLight);
         StyleHeaderButton(SettingsButton, isLight);
@@ -222,7 +226,7 @@ public partial class ExpandedFolderWindow : Window
         {
             var emptyHint = new TextBlock
             {
-                Text = "Папка пуста — нажмите «+» или перетащите ярлыки сюда",
+                Text = LocalizationService.T("Папка пуста — нажмите «+» или перетащите ярлыки сюда", "Folder is empty — click '+' or drag shortcuts here"),
                 Foreground = new SolidColorBrush(isLight ? Color.FromArgb(160, 15, 23, 42) : Color.FromArgb(170, 255, 255, 255)),
                 FontSize = 12,
                 Margin = new Thickness(8, 24, 8, 24),
@@ -351,14 +355,15 @@ public partial class ExpandedFolderWindow : Window
         };
 
         var menu = new ContextMenu();
-        var runMi = new MenuItem { Header = "Запустить" };
+        var runMi = new MenuItem { Header = LocalizationService.T("Запустить", "Launch") };
         runMi.Click += (_, _) =>
         {
             AppLauncher.Launch(item.TargetPath, item.Arguments);
+            _app.SetOverlayMode(false);
             SafeClose();
         };
 
-        var editMi = new MenuItem { Header = "Изменить..." };
+        var editMi = new MenuItem { Header = LocalizationService.T("Изменить...", "Edit...") };
         editMi.Click += (_, _) =>
         {
             _suppressDeactivateClose = true;
@@ -380,7 +385,7 @@ public partial class ExpandedFolderWindow : Window
             }
         };
 
-        var promoteMi = new MenuItem { Header = "Переместить в начало (большая иконка)" };
+        var promoteMi = new MenuItem { Header = LocalizationService.T("Переместить в начало (большая иконка)", "Move to front (large icon)") };
         promoteMi.Click += (_, _) =>
         {
             _folder.Items.Remove(item);
@@ -390,7 +395,7 @@ public partial class ExpandedFolderWindow : Window
             ApplyStyleAndRender();
         };
 
-        var removeMi = new MenuItem { Header = "Убрать из папки" };
+        var removeMi = new MenuItem { Header = LocalizationService.T("Убрать из папки", "Remove from folder") };
         removeMi.Click += (_, _) =>
         {
             _folder.Items.Remove(item);
@@ -440,15 +445,20 @@ public partial class ExpandedFolderWindow : Window
                 mousePressed = false;
                 dragged = true;
                 _suppressDeactivateClose = true;
+                RemoveDropZone.Visibility = Visibility.Visible;
+                Height += 38;
+                UpdateClip();
                 try
                 {
                     var data = new System.Windows.DataObject(DragItemFormat, $"{_folder.Id}|{item.Id}");
                     DragDrop.DoDragDrop(tile, data, System.Windows.DragDropEffects.Move);
-                    // Refresh in case item was moved to another folder
-                    ApplyStyleAndRender();
                 }
                 finally
                 {
+                    RemoveDropZone.Visibility = Visibility.Collapsed;
+                    ComputeBounds();
+                    ApplyStyleAndRender();
+                    UpdateClip();
                     _suppressDeactivateClose = false;
                 }
             }
@@ -462,6 +472,7 @@ public partial class ExpandedFolderWindow : Window
             if (shouldLaunch)
             {
                 AppLauncher.Launch(item.TargetPath, item.Arguments);
+                _app.SetOverlayMode(false);
                 SafeClose();
             }
         };
@@ -561,6 +572,43 @@ public partial class ExpandedFolderWindow : Window
             UpdateClip();
         }
         e.Handled = true;
+    }
+
+    private void RemoveDropZone_DragOver(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(DragItemFormat))
+        {
+            e.Effects = System.Windows.DragDropEffects.Move;
+            RemoveDropZone.Background = new SolidColorBrush(Color.FromArgb(110, 239, 68, 68));
+            e.Handled = true;
+        }
+    }
+
+    private void RemoveDropZone_DragLeave(object sender, DragEventArgs e)
+    {
+        RemoveDropZone.Background = new SolidColorBrush(Color.FromArgb(50, 239, 68, 68));
+    }
+
+    private void RemoveDropZone_Drop(object sender, DragEventArgs e)
+    {
+        RemoveDropZone.Background = new SolidColorBrush(Color.FromArgb(50, 239, 68, 68));
+        if (e.Data.GetDataPresent(DragItemFormat) &&
+            e.Data.GetData(DragItemFormat) is string payload)
+        {
+            var parts = payload.Split('|');
+            if (parts.Length == 2 && parts[0] == _folder.Id)
+            {
+                var target = _folder.Items.FirstOrDefault(x => x.Id == parts[1]);
+                if (target != null)
+                {
+                    _folder.Items.Remove(target);
+                    _app.SaveConfig();
+                    _ownerFolderWindow.ApplyVisualsAndLayout();
+                    ToastNotificationWindow.ShowToast(LocalizationService.T($"Убрано: {target.Name}", $"Removed: {target.Name}"));
+                }
+            }
+            e.Handled = true;
+        }
     }
 
     private bool _closing;

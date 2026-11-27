@@ -6,6 +6,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using WinFolders.Models;
 using WinFolders.Native;
+using WinFolders.Services;
 using Color = System.Windows.Media.Color;
 using Cursors = System.Windows.Input.Cursors;
 using DragEventArgs = System.Windows.DragEventArgs;
@@ -85,28 +86,34 @@ public partial class FolderWindow : Window
         }
     }
 
+    public void RefreshLocalization()
+    {
+        BuildContextMenu();
+        ApplyVisualsAndLayout();
+    }
+
     private void BuildContextMenu()
     {
         var menu = new ContextMenu();
 
-        var settingsItem = new MenuItem { Header = "Настройки папки..." };
+        var settingsItem = new MenuItem { Header = LocalizationService.T("Настройки папки...", "Folder settings...") };
         settingsItem.Click += (_, _) => _app.OpenFolderSettings(this);
 
-        var appSettingsItem = new MenuItem { Header = "Настройки WinFolders..." };
+        var appSettingsItem = new MenuItem { Header = LocalizationService.T("Настройки WinFolders...", "WinFolders settings...") };
         appSettingsItem.Click += (_, _) => _app.OpenAppSettings();
 
-        var newFolderItem = new MenuItem { Header = "+ Создать новую папку" };
+        var newFolderItem = new MenuItem { Header = LocalizationService.T("+ Создать новую папку", "+ Create new folder") };
         newFolderItem.Click += (_, _) => _app.CreateNewFolderNear(this);
 
-        var addItem = new MenuItem { Header = "Добавить приложение..." };
+        var addItem = new MenuItem { Header = LocalizationService.T("Добавить приложение...", "Add app...") };
         addItem.Click += (_, _) => PromptAddItem();
 
-        var expandItem = new MenuItem { Header = "Развернуть папку" };
+        var expandItem = new MenuItem { Header = LocalizationService.T("Развернуть папку", "Expand folder") };
         expandItem.Click += (_, _) => OpenExpanded();
 
         var snapItem = new MenuItem
         {
-            Header = "Выравнивать по сетке Windows",
+            Header = LocalizationService.T("Выравнивать по сетке Windows", "Snap to Windows grid"),
             IsCheckable = true,
             IsChecked = _app.Config.SnapToWindowsGrid
         };
@@ -114,20 +121,22 @@ public partial class FolderWindow : Window
 
         var lockItem = new MenuItem
         {
-            Header = "Закрепить позиции папок",
+            Header = LocalizationService.T("Закрепить позиции папок", "Lock folder positions"),
             IsCheckable = true,
             IsChecked = _app.Config.LockPositions
         };
         lockItem.Click += (_, _) => _app.SetLockPositions(lockItem.IsChecked);
 
-        var deleteItem = new MenuItem { Header = "Удалить папку" };
+        var deleteItem = new MenuItem { Header = LocalizationService.T("Удалить папку", "Delete folder") };
         deleteItem.Click += (_, _) =>
         {
             if (ThemedDialog.Confirm(
-                "Удалить папку?",
-                $"Папка «{Folder.Name}» будет убрана с рабочего стола. Сами установленные приложения останутся на ПК.",
-                "Удалить",
-                "Отмена",
+                LocalizationService.T("Удалить папку?", "Delete folder?"),
+                LocalizationService.T(
+                    $"Папка «{Folder.Name}» будет убрана с рабочего стола. Сами установленные приложения останутся на ПК.",
+                    $"Folder \"{Folder.Name}\" will be removed from the desktop. Your installed apps will remain untouched."),
+                LocalizationService.T("Удалить", "Delete"),
+                LocalizationService.T("Отмена", "Cancel"),
                 danger: true))
             {
                 _app.DeleteFolder(this);
@@ -519,14 +528,19 @@ public partial class FolderWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             Background = System.Windows.Media.Brushes.Transparent,
             Cursor = Cursors.Hand,
+            AllowDrop = true,
             ToolTip = item.Name,
             Child = visualBorder
         };
 
         var tileMenu = new ContextMenu();
-        var runMi = new MenuItem { Header = $"Запустить «{item.Name}»" };
-        runMi.Click += (_, _) => AppLauncher.Launch(item.TargetPath, item.Arguments);
-        var editMi = new MenuItem { Header = "Изменить ярлык..." };
+        var runMi = new MenuItem { Header = LocalizationService.T($"Запустить «{item.Name}»", $"Launch \"{item.Name}\"") };
+        runMi.Click += (_, _) =>
+        {
+            AppLauncher.Launch(item.TargetPath, item.Arguments);
+            _app.SetOverlayMode(false);
+        };
+        var editMi = new MenuItem { Header = LocalizationService.T("Изменить ярлык...", "Edit shortcut...") };
         editMi.Click += (_, _) =>
         {
             var dlg = new EditItemWindow(item);
@@ -537,18 +551,18 @@ public partial class FolderWindow : Window
                 ApplyVisualsAndLayout();
             }
         };
-        var expandMi = new MenuItem { Header = "Развернуть папку" };
+        var expandMi = new MenuItem { Header = LocalizationService.T("Развернуть папку", "Expand folder") };
         expandMi.Click += (_, _) => OpenExpanded();
-        var removeMi = new MenuItem { Header = "Убрать из папки" };
+        var removeMi = new MenuItem { Header = LocalizationService.T("Убрать из папки", "Remove from folder") };
         removeMi.Click += (_, _) =>
         {
             Folder.Items.Remove(item);
             _app.SaveConfig();
             ApplyVisualsAndLayout();
         };
-        var settingsMi = new MenuItem { Header = "Настройки папки..." };
+        var settingsMi = new MenuItem { Header = LocalizationService.T("Настройки папки...", "Folder settings...") };
         settingsMi.Click += (_, _) => _app.OpenFolderSettings(this);
-        var newFolderMi = new MenuItem { Header = "+ Создать новую папку" };
+        var newFolderMi = new MenuItem { Header = LocalizationService.T("+ Создать новую папку", "+ Create new folder") };
         newFolderMi.Click += (_, _) => _app.CreateNewFolderNear(this);
 
         tileMenu.Items.Add(runMi);
@@ -560,6 +574,13 @@ public partial class FolderWindow : Window
         tileMenu.Items.Add(newFolderMi);
         ThemeMenuHelper.ApplyFolderTheme(tileMenu, Folder);
         hitWrapper.ContextMenu = tileMenu;
+
+        var dropHighlight = new SolidColorBrush(Color.FromArgb(75, 59, 130, 246));
+        dropHighlight.Freeze();
+
+        System.Windows.Point tileDragStart = default;
+        bool tilePressed = false;
+        bool tileDragged = false;
 
         hitWrapper.MouseEnter += (_, _) =>
         {
@@ -580,15 +601,75 @@ public partial class FolderWindow : Window
                 e.Handled = true;
                 return;
             }
+            tilePressed = true;
+            tileDragged = false;
+            tileDragStart = e.GetPosition(hitWrapper);
             AnimateScale(scale, 0.94, 70);
             e.Handled = true;
         };
 
+        hitWrapper.MouseMove += (_, e) =>
+        {
+            if (!tilePressed || e.LeftButton != MouseButtonState.Pressed) return;
+            var pos = e.GetPosition(hitWrapper);
+            if (Math.Abs(pos.X - tileDragStart.X) >= 7 || Math.Abs(pos.Y - tileDragStart.Y) >= 7)
+            {
+                tilePressed = false;
+                tileDragged = true;
+                AnimateScale(scale, 1.0, 90);
+                var data = new System.Windows.DataObject(ExpandedFolderWindow.DragItemFormat, $"{Folder.Id}|{item.Id}");
+                DragDrop.DoDragDrop(hitWrapper, data, System.Windows.DragDropEffects.Move);
+            }
+        };
+
         hitWrapper.MouseLeftButtonUp += (_, e) =>
         {
+            bool shouldLaunch = tilePressed && !tileDragged;
+            tilePressed = false;
+            tileDragged = false;
             AnimateScale(scale, hitWrapper.IsMouseOver ? 1.05 : 1.0, 90);
             e.Handled = true;
-            AppLauncher.Launch(item.TargetPath, item.Arguments);
+            if (shouldLaunch)
+            {
+                AppLauncher.Launch(item.TargetPath, item.Arguments);
+                _app.SetOverlayMode(false);
+            }
+        };
+
+        // Reorder by dropping another tile from the same folder onto this large tile
+        hitWrapper.DragOver += (_, e) =>
+        {
+            if (e.Data.GetDataPresent(ExpandedFolderWindow.DragItemFormat) &&
+                e.Data.GetData(ExpandedFolderWindow.DragItemFormat) is string p &&
+                p.StartsWith(Folder.Id + "|", StringComparison.Ordinal))
+            {
+                e.Effects = System.Windows.DragDropEffects.Move;
+                visualBorder.Background = dropHighlight;
+                e.Handled = true;
+            }
+        };
+        hitWrapper.DragLeave += (_, _) => visualBorder.Background = normalBrush;
+        hitWrapper.Drop += (_, e) =>
+        {
+            visualBorder.Background = normalBrush;
+            if (e.Data.GetDataPresent(ExpandedFolderWindow.DragItemFormat) &&
+                e.Data.GetData(ExpandedFolderWindow.DragItemFormat) is string payload)
+            {
+                var parts = payload.Split('|');
+                if (parts.Length == 2 && parts[0] == Folder.Id)
+                {
+                    var draggedItem = Folder.Items.FirstOrDefault(x => x.Id == parts[1]);
+                    int targetIdx = Folder.Items.IndexOf(item);
+                    if (draggedItem != null && draggedItem != item && targetIdx >= 0)
+                    {
+                        Folder.Items.Remove(draggedItem);
+                        Folder.Items.Insert(targetIdx, draggedItem);
+                        _app.SaveConfig();
+                        ApplyVisualsAndLayout();
+                    }
+                    e.Handled = true;
+                }
+            }
         };
 
         return hitWrapper;

@@ -24,8 +24,11 @@ public static class DesktopWindowHelper
     private const int WM_WINDOWPOSCHANGING = 0x0046;
     private const uint SWP_NOZORDER = 0x0004;
     private const uint SWP_NOACTIVATE = 0x0010;
+    private static readonly IntPtr HWND_TOPMOST = new(-1);
+    private static readonly IntPtr HWND_NOTOPMOST = new(-2);
     private static readonly IntPtr HWND_BOTTOM = new(1);
     private static readonly int WM_TASKBARCREATED = RegisterWindowMessage("TaskbarCreated");
+    private static readonly HashSet<IntPtr> OverlayElevatedWindows = [];
 
     [StructLayout(LayoutKind.Sequential)]
     private struct WINDOWPOS
@@ -179,16 +182,39 @@ public static class DesktopWindowHelper
         return false;
     }
 
+    public static void SetOverlayElevated(Window window, bool elevated)
+    {
+        var hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == IntPtr.Zero) return;
+
+        const uint SWP_NOSIZE = 0x0001;
+        const uint SWP_NOMOVE = 0x0002;
+
+        if (elevated)
+        {
+            OverlayElevatedWindows.Add(hwnd);
+            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
+        }
+        else
+        {
+            OverlayElevatedWindows.Remove(hwnd);
+            SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
+            SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
+        }
+    }
+
     private static IntPtr DesktopLayerWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (msg == WM_TASKBARCREATED && WM_TASKBARCREATED != 0)
         {
-            // explorer.exe restarted — re-attach desktop owner so widgets stay visible after Win+D
-            ReattachOwnerAndBottom(hwnd);
+            if (!OverlayElevatedWindows.Contains(hwnd))
+            {
+                ReattachOwnerAndBottom(hwnd);
+            }
             return IntPtr.Zero;
         }
 
-        if (msg == WM_WINDOWPOSCHANGING && lParam != IntPtr.Zero)
+        if (msg == WM_WINDOWPOSCHANGING && lParam != IntPtr.Zero && !OverlayElevatedWindows.Contains(hwnd))
         {
             var pos = Marshal.PtrToStructure<WINDOWPOS>(lParam);
             pos.flags |= SWP_NOZORDER;

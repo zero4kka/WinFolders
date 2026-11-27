@@ -144,16 +144,21 @@ public static class FullscreenDetector
             if (coversMonitor)
                 return true;
 
-            // Even non-maximized window that completely covers this specific folder rect
+            // Pause if a floating foreground window covers >= 50% of this folder's area (avoids refracting other apps)
             if (folderHwnd != IntPtr.Zero && GetWindowRect(folderHwnd, out RECT folderRect))
             {
-                bool fullyCoversFolder =
-                    winRect.Left <= folderRect.Left &&
-                    winRect.Top <= folderRect.Top &&
-                    winRect.Right >= folderRect.Right &&
-                    winRect.Bottom >= folderRect.Bottom;
-                if (fullyCoversFolder)
-                    return true;
+                int interLeft = Math.Max(winRect.Left, folderRect.Left);
+                int interTop = Math.Max(winRect.Top, folderRect.Top);
+                int interRight = Math.Min(winRect.Right, folderRect.Right);
+                int interBottom = Math.Min(winRect.Bottom, folderRect.Bottom);
+
+                if (interRight > interLeft && interBottom > interTop)
+                {
+                    long interArea = (long)(interRight - interLeft) * (interBottom - interTop);
+                    long folderArea = Math.Max(1L, (long)(folderRect.Right - folderRect.Left) * (folderRect.Bottom - folderRect.Top));
+                    if (interArea * 2 >= folderArea)
+                        return true;
+                }
             }
 
             return false;

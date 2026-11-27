@@ -8,6 +8,8 @@ public class AppConfig
     public bool SnapToWindowsGrid { get; set; } = true;
     public int LiquidGlassFps { get; set; } = 25;
     public bool PauseLiquidGlassInFullscreen { get; set; } = true;
+    public bool EnableOverlayHotkey { get; set; } = true;
+    public string Language { get; set; } = "auto";
     public List<FolderModel> Folders { get; set; } = [];
 }
 

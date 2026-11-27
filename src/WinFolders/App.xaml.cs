@@ -17,15 +17,18 @@ public partial class App : System.Windows.Application
 {
     private Mutex? _singleInstanceMutex;
     private System.Windows.Forms.NotifyIcon? _trayIcon;
+    private GlobalHotkeyHelper? _hotkeyHelper;
     private DispatcherTimer? _saveDebounceTimer;
     private DispatcherTimer? _fullscreenCheckTimer;
     private DispatcherTimer? _sharedLiquidGlassTimer;
     private bool _hasPendingSave;
+    private bool _isOverlayMode;
     private readonly List<FolderWindow> _folderWindows = [];
     private readonly Dictionary<string, FolderSettingsWindow> _openSettings = [];
     private AppSettingsWindow? _appSettingsWindow;
 
     public AppConfig Config { get; private set; } = new();
+    public bool IsOverlayMode => _isOverlayMode;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -88,7 +91,14 @@ public partial class App : System.Windows.Application
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
 
         Config = ConfigService.LoadOrCreate();
+        LocalizationService.SetLanguage(Config.Language);
         UpdateSharedLiquidGlassTimer();
+
+        _hotkeyHelper = new GlobalHotkeyHelper(() => Dispatcher.BeginInvoke(() => SetOverlayMode(!_isOverlayMode)));
+        if (Config.EnableOverlayHotkey)
+        {
+            _hotkeyHelper.Enable();
+        }
 
         InitializeTrayIcon();
 
@@ -96,6 +106,53 @@ public partial class App : System.Windows.Application
         {
             SpawnFolderWindow(folder);
         }
+    }
+
+    public void SetOverlayMode(bool elevated)
+    {
+        if (_isOverlayMode == elevated) return;
+        _isOverlayMode = elevated;
+
+        foreach (var fw in _folderWindows)
+        {
+            DesktopWindowHelper.SetOverlayElevated(fw, elevated);
+            if (elevated)
+            {
+                fw.SetLiquidGlassPaused(false);
+                fw.CaptureLiquidGlassFrame();
+            }
+        }
+
+        if (elevated)
+        {
+            ToastNotificationWindow.ShowToast(
+                LocalizationService.T("Папки поверх окон · Ctrl+Alt+Space чтобы вернуть", "Folders on top · Press Ctrl+Alt+Space to dismiss"),
+                1800);
+        }
+    }
+
+    public void SetOverlayHotkeyEnabled(bool enabled)
+    {
+        Config.EnableOverlayHotkey = enabled;
+        if (enabled) _hotkeyHelper?.Enable();
+        else
+        {
+            _hotkeyHelper?.Disable();
+            SetOverlayMode(false);
+        }
+        SaveConfig();
+    }
+
+    public void SetLanguage(string languageSetting)
+    {
+        Config.Language = languageSetting;
+        LocalizationService.SetLanguage(languageSetting);
+        SaveConfig();
+
+        foreach (var fw in _folderWindows) fw.RefreshLocalization();
+        foreach (var sw in _openSettings.Values) sw.ApplyLocalization();
+        _appSettingsWindow?.ApplyLocalization();
+        RebuildTrayMenu();
     }
 
     private void OnDisplaySettingsChanged(object? sender, EventArgs e)
@@ -161,6 +218,7 @@ public partial class App : System.Windows.Application
     protected override void OnExit(ExitEventArgs e)
     {
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+        _hotkeyHelper?.Dispose();
         _fullscreenCheckTimer?.Stop();
         _sharedLiquidGlassTimer?.Stop();
         FlushConfigSave();
@@ -451,15 +509,22 @@ public partial class App : System.Windows.Application
     {
         if (_trayIcon == null) return;
 
-        var menu = new System.Windows.Forms.ContextMenuStrip();
+        var menu = new System.Windows.Forms.ContextMenuStrip
+        {
+            Renderer = new DarkTrayMenuRenderer(),
+            ShowImageMargin = true,
+            ShowCheckMargin = false,
+            Font = new System.Drawing.Font("Segoe UI", 9.5f)
+        };
 
-        menu.Items.Add("Настройки WinFolders...", null, (_, _) => Dispatcher.BeginInvoke(OpenAppSettings));
-        menu.Items.Add("+ Создать новую папку", null, (_, _) => Dispatcher.BeginInvoke(() => CreateNewFolderNear(_folderWindows.LastOrDefault())));
+        menu.Items.Add(LocalizationService.T("Настройки WinFolders...", "WinFolders settings..."), null, (_, _) => Dispatcher.BeginInvoke(OpenAppSettings));
+        menu.Items.Add(LocalizationService.T("+ Создать новую папку", "+ Create new folder"), null, (_, _) => Dispatcher.BeginInvoke(() => CreateNewFolderNear(_folderWindows.LastOrDefault())));
+        menu.Items.Add(LocalizationService.T("Поверх окон (Ctrl+Alt+Space)", "Bring to front (Ctrl+Alt+Space)"), null, (_, _) => Dispatcher.BeginInvoke(() => SetOverlayMode(!_isOverlayMode)));
 
-        var foldersMenu = new System.Windows.Forms.ToolStripMenuItem($"Папки ({_folderWindows.Count})");
+        var foldersMenu = new System.Windows.Forms.ToolStripMenuItem(LocalizationService.T($"Папки ({_folderWindows.Count})", $"Folders ({_folderWindows.Count})"));
         if (_folderWindows.Count == 0)
         {
-            var emptyItem = new System.Windows.Forms.ToolStripMenuItem("(нет папок)") { Enabled = false };
+            var emptyItem = new System.Windows.Forms.ToolStripMenuItem(LocalizationService.T("(нет папок)", "(no folders)")) { Enabled = false };
             foldersMenu.DropDownItems.Add(emptyItem);
         }
         else
@@ -473,7 +538,7 @@ public partial class App : System.Windows.Application
         menu.Items.Add(foldersMenu);
         menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
 
-        var snapItem = new System.Windows.Forms.ToolStripMenuItem("Выравнивать по сетке Windows")
+        var snapItem = new System.Windows.Forms.ToolStripMenuItem(LocalizationService.T("Выравнивать по сетке Windows", "Snap to Windows grid"))
         {
             Checked = Config.SnapToWindowsGrid,
             CheckOnClick = true
@@ -485,7 +550,7 @@ public partial class App : System.Windows.Application
         };
         menu.Items.Add(snapItem);
 
-        var lockItem = new System.Windows.Forms.ToolStripMenuItem("Закрепить позиции папок")
+        var lockItem = new System.Windows.Forms.ToolStripMenuItem(LocalizationService.T("Закрепить позиции папок", "Lock folder positions"))
         {
             Checked = Config.LockPositions,
             CheckOnClick = true
@@ -497,7 +562,7 @@ public partial class App : System.Windows.Application
         };
         menu.Items.Add(lockItem);
 
-        var autostartItem = new System.Windows.Forms.ToolStripMenuItem("Автозапуск с Windows")
+        var autostartItem = new System.Windows.Forms.ToolStripMenuItem(LocalizationService.T("Автозапуск с Windows", "Start with Windows"))
         {
             Checked = AutostartService.IsEnabled(),
             CheckOnClick = true
@@ -509,14 +574,14 @@ public partial class App : System.Windows.Application
         };
         menu.Items.Add(autostartItem);
 
-        menu.Items.Add("Открыть папку конфигурации", null, (_, _) =>
+        menu.Items.Add(LocalizationService.T("Открыть папку конфигурации", "Open config folder"), null, (_, _) =>
         {
             Directory.CreateDirectory(ConfigService.ConfigDirectory);
             Process.Start(new ProcessStartInfo("explorer.exe", ConfigService.ConfigDirectory) { UseShellExecute = true });
         });
 
         menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
-        menu.Items.Add("Выход", null, (_, _) => Dispatcher.BeginInvoke(Shutdown));
+        menu.Items.Add(LocalizationService.T("Выход", "Exit"), null, (_, _) => Dispatcher.BeginInvoke(Shutdown));
 
         var old = _trayIcon.ContextMenuStrip;
         _trayIcon.ContextMenuStrip = menu;

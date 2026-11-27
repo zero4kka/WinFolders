@@ -23,11 +23,13 @@ public partial class AppSettingsWindow : Window
         StyleButton(CloseBtn, accent: false, danger: false, radius: 13);
         StyleButton(ExportBtn, accent: false, danger: false, radius: 9);
         StyleButton(ImportBtn, accent: false, danger: false, radius: 9);
+        StyleButton(CheckUpdatesBtn, accent: false, danger: false, radius: 9);
         StyleButton(NewFolderBtn, accent: true, danger: false, radius: 10);
         StyleButton(OpenConfigBtn, accent: false, danger: false, radius: 10);
         StyleButton(ExitBtn, accent: false, danger: true, radius: 10);
 
         LoadState();
+        ApplyLocalization();
         _isInitializing = false;
     }
 
@@ -35,13 +37,46 @@ public partial class AppSettingsWindow : Window
     {
         _isInitializing = true;
         LoadState();
+        ApplyLocalization();
         _isInitializing = false;
+    }
+
+    public void ApplyLocalization()
+    {
+        Title = LocalizationService.T("Настройки WinFolders", "WinFolders Settings");
+        SubtitleText.Text = LocalizationService.T("Настройки программы и Windows", "App & Windows settings");
+        SecWinLabel.Text = LocalizationService.T("СИСТЕМА WINDOWS", "WINDOWS SYSTEM");
+        AutostartLabel.Text = LocalizationService.T("Запускать вместе с Windows", "Start with Windows");
+        StartMenuLabel.Text = LocalizationService.T("Ярлык в меню «Пуск»", "Start Menu shortcut");
+        SecFoldersLabel.Text = LocalizationService.T("ПОВЕДЕНИЕ ПАПОК", "FOLDER BEHAVIOR");
+        HotkeyLabel.Text = LocalizationService.T("Поверх окон (Ctrl+Alt+Space)", "Bring to front (Ctrl+Alt+Space)");
+        SnapLabel.Text = LocalizationService.T("Выравнивание по сетке Windows", "Snap to Windows grid");
+        LockLabel.Text = LocalizationService.T("Закрепить позиции папок", "Lock folder positions");
+        PauseFsLabel.Text = LocalizationService.T("Пауза Liquid Glass на весь экран", "Pause Liquid Glass in fullscreen");
+
+        ExportBtn.Content = LocalizationService.T("Экспорт", "Export");
+        ImportBtn.Content = LocalizationService.T("Импорт", "Import");
+        CheckUpdatesBtn.Content = LocalizationService.T("Обновления", "Updates");
+        NewFolderBtn.Content = LocalizationService.T("+ Папка", "+ Folder");
+        OpenConfigBtn.Content = LocalizationService.T("Конфиг", "Config");
+        ExitBtn.Content = LocalizationService.T("Выход", "Exit");
+
+        HighlightLanguageButtons();
+    }
+
+    private void HighlightLanguageButtons()
+    {
+        string lang = (_app.Config.Language ?? "auto").ToLowerInvariant();
+        StyleButton(LangAutoBtn, accent: lang == "auto", danger: false, radius: 7);
+        StyleButton(LangRuBtn, accent: lang == "ru", danger: false, radius: 7);
+        StyleButton(LangEnBtn, accent: lang == "en", danger: false, radius: 7);
     }
 
     private void LoadState()
     {
         AutostartCheck.IsChecked = AutostartService.IsEnabled();
         StartMenuCheck.IsChecked = ShortcutCreatorService.HasStartMenuShortcut();
+        OverlayHotkeyCheck.IsChecked = _app.Config.EnableOverlayHotkey;
         SnapGridCheck.IsChecked = _app.Config.SnapToWindowsGrid;
         LockPosCheck.IsChecked = _app.Config.LockPositions;
         PauseFsCheck.IsChecked = _app.Config.PauseLiquidGlassInFullscreen;
@@ -125,6 +160,12 @@ public partial class AppSettingsWindow : Window
         ShortcutCreatorService.SetStartMenuShortcut(StartMenuCheck.IsChecked == true);
     }
 
+    private void OverlayHotkeyCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        _app.SetOverlayHotkeyEnabled(OverlayHotkeyCheck.IsChecked == true);
+    }
+
     private void SnapGridCheck_Changed(object sender, RoutedEventArgs e)
     {
         if (_isInitializing) return;
@@ -151,9 +192,53 @@ public partial class AppSettingsWindow : Window
         _app.SetLiquidGlassFps(fps);
     }
 
+    private void LangAuto_Click(object sender, RoutedEventArgs e) => _app.SetLanguage("auto");
+    private void LangRu_Click(object sender, RoutedEventArgs e) => _app.SetLanguage("ru");
+    private void LangEn_Click(object sender, RoutedEventArgs e) => _app.SetLanguage("en");
+
+    private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        CheckUpdatesBtn.IsEnabled = false;
+        CheckUpdatesBtn.Content = "...";
+        try
+        {
+            var result = await UpdateCheckerService.CheckForUpdatesAsync();
+            if (!result.Success)
+            {
+                ToastNotificationWindow.ShowToast(LocalizationService.T("Не удалось проверить обновления", "Could not check for updates"));
+                return;
+            }
+
+            if (result.UpdateAvailable)
+            {
+                if (ThemedDialog.Confirm(
+                    LocalizationService.T($"Доступна версия v{result.LatestVersion}", $"Version v{result.LatestVersion} available"),
+                    LocalizationService.T(
+                        $"Сейчас установлена v{UpdateCheckerService.CurrentVersion}. Открыть страницу релиза на GitHub для скачивания?",
+                        $"Current version is v{UpdateCheckerService.CurrentVersion}. Open GitHub Releases to download?"),
+                    LocalizationService.T("Открыть GitHub", "Open GitHub"),
+                    LocalizationService.T("Позже", "Later"),
+                    danger: false))
+                {
+                    Process.Start(new ProcessStartInfo(result.ReleaseUrl) { UseShellExecute = true });
+                }
+            }
+            else
+            {
+                ToastNotificationWindow.ShowToast(LocalizationService.T(
+                    $"У вас последняя версия (v{UpdateCheckerService.CurrentVersion})",
+                    $"You are up to date (v{UpdateCheckerService.CurrentVersion})"));
+            }
+        }
+        finally
+        {
+            CheckUpdatesBtn.IsEnabled = true;
+            CheckUpdatesBtn.Content = LocalizationService.T("Обновления", "Updates");
+        }
+    }
+
     private void Export_Click(object sender, RoutedEventArgs e) => _app.ExportConfig();
     private void Import_Click(object sender, RoutedEventArgs e) => _app.ImportConfig();
-
     private void NewFolder_Click(object sender, RoutedEventArgs e) => _app.CreateNewFolderNear();
 
     private void OpenConfig_Click(object sender, RoutedEventArgs e)
@@ -163,7 +248,6 @@ public partial class AppSettingsWindow : Window
     }
 
     private void Exit_Click(object sender, RoutedEventArgs e) => _app.Shutdown();
-
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
     private void Window_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
