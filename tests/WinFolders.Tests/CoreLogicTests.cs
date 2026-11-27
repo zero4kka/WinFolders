@@ -133,6 +133,83 @@ public class CoreLogicTests
     }
 
     [Fact]
+    public void UpdateChecker_SelectsOptimalAssetForInstallMode()
+    {
+        var assets = new List<UpdateAssetInfo>
+        {
+            new("WinFolders-Preview.html", "https://example.com/preview.html", 150_000),
+            new("WinFoldersSetup.exe", "https://example.com/WinFoldersSetup.exe", 74_000_000, "sha256:aaa"),
+            new("WinFoldersSetup-light.exe", "https://example.com/WinFoldersSetup-light.exe", 450_000, "sha256:bbb")
+        };
+
+        var lightChoice = UpdateCheckerService.SelectBestAsset(assets, preferSelfContained: false);
+        Assert.NotNull(lightChoice);
+        Assert.Equal("WinFoldersSetup-light.exe", lightChoice!.Value.Name);
+
+        var fullChoice = UpdateCheckerService.SelectBestAsset(assets, preferSelfContained: true);
+        Assert.NotNull(fullChoice);
+        Assert.Equal("WinFoldersSetup.exe", fullChoice!.Value.Name);
+    }
+
+    [Fact]
+    public void UpdateChecker_ParsesGitHubReleaseJsonAndCleansNotes()
+    {
+        const string sampleJson = """
+        {
+          "tag_name": "v1.4.0",
+          "html_url": "https://github.com/zero4kka/WinFolders/releases/tag/v1.4.0",
+          "body": "[![Demo](https://img.shields.io/badge/demo-open-blue)](https://zero4kka.github.io/WinFolders/)\n\n### Что нового\n- **Автообновление** — работает в один клик.\n- Исправлены мелкие ошибки.\n\n### Что скачать\n- WinFoldersSetup.exe\n\n<p align=\"center\">Coded with love</p>",
+          "assets": [
+            {
+              "name": "WinFoldersSetup-light.exe",
+              "browser_download_url": "https://github.com/zero4kka/WinFolders/releases/download/v1.4.0/WinFoldersSetup-light.exe",
+              "size": 452000,
+              "digest": "sha256:0123456789abcdef"
+            },
+            {
+              "name": "WinFoldersSetup.exe",
+              "browser_download_url": "https://github.com/zero4kka/WinFolders/releases/download/v1.4.0/WinFoldersSetup.exe",
+              "size": 74000000,
+              "digest": "sha256:fedcba9876543210"
+            }
+          ]
+        }
+        """;
+
+        var result = UpdateCheckerService.ParseReleaseJson(sampleJson, "1.3.0", preferSelfContained: false);
+        Assert.True(result.Success);
+        Assert.True(result.UpdateAvailable);
+        Assert.Equal("1.4.0", result.LatestVersion);
+        Assert.NotNull(result.BestAsset);
+        Assert.Equal("WinFoldersSetup-light.exe", result.BestAsset!.Value.Name);
+        Assert.Equal("sha256:0123456789abcdef", result.BestAsset!.Value.Sha256Digest);
+        Assert.Contains("• Автообновление — работает в один клик.", result.ReleaseNotes);
+        Assert.DoesNotContain("img.shields.io", result.ReleaseNotes);
+        Assert.DoesNotContain("Что скачать", result.ReleaseNotes);
+        Assert.DoesNotContain("<p align=", result.ReleaseNotes);
+    }
+
+    [Fact]
+    public async Task UpdateChecker_VerifiesSha256DigestAccurately()
+    {
+        string tempFile = Path.Combine(Path.GetTempPath(), $"wf-sha-test-{Guid.NewGuid():N}.bin");
+        try
+        {
+            await File.WriteAllTextAsync(tempFile, "WinFolders-Update-Payload");
+            // SHA-256 of UTF-8 "WinFolders-Update-Payload"
+            byte[] expectedBytes = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("WinFolders-Update-Payload"));
+            string expectedHex = Convert.ToHexString(expectedBytes).ToLowerInvariant();
+
+            Assert.True(await UpdateCheckerService.VerifySha256Async(tempFile, $"sha256:{expectedHex}"));
+            Assert.False(await UpdateCheckerService.VerifySha256Async(tempFile, "sha256:0000000000000000000000000000000000000000000000000000000000000000"));
+        }
+        finally
+        {
+            if (File.Exists(tempFile)) File.Delete(tempFile);
+        }
+    }
+
+    [Fact]
     public void LocalizationService_SwitchesRuAndEnCleanly()
     {
         LocalizationService.SetLanguage("ru");

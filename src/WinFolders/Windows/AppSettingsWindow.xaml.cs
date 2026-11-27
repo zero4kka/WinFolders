@@ -43,11 +43,13 @@ public partial class AppSettingsWindow : Window
 
     public void ApplyLocalization()
     {
+        AppTitleText.Text = $"WinFolders · v{UpdateCheckerService.CurrentVersion}";
         Title = LocalizationService.T("Настройки WinFolders", "WinFolders Settings");
         SubtitleText.Text = LocalizationService.T("Настройки программы и Windows", "App & Windows settings");
         SecWinLabel.Text = LocalizationService.T("СИСТЕМА WINDOWS", "WINDOWS SYSTEM");
         AutostartLabel.Text = LocalizationService.T("Запускать вместе с Windows", "Start with Windows");
         StartMenuLabel.Text = LocalizationService.T("Ярлык в меню «Пуск»", "Start Menu shortcut");
+        AutoUpdatesLabel.Text = LocalizationService.T("Проверять обновления при запуске", "Check updates on startup");
         SecFoldersLabel.Text = LocalizationService.T("ПОВЕДЕНИЕ ПАПОК", "FOLDER BEHAVIOR");
         HotkeyLabel.Text = LocalizationService.T("Поверх окон (Ctrl+Alt+Space)", "Bring to front (Ctrl+Alt+Space)");
         SnapLabel.Text = LocalizationService.T("Выравнивание по сетке Windows", "Snap to Windows grid");
@@ -56,12 +58,26 @@ public partial class AppSettingsWindow : Window
 
         ExportBtn.Content = LocalizationService.T("Экспорт", "Export");
         ImportBtn.Content = LocalizationService.T("Импорт", "Import");
-        CheckUpdatesBtn.Content = LocalizationService.T("Обновления", "Updates");
+        UpdateCheckButtonVisual();
         NewFolderBtn.Content = LocalizationService.T("+ Папка", "+ Folder");
         OpenConfigBtn.Content = LocalizationService.T("Конфиг", "Config");
         ExitBtn.Content = LocalizationService.T("Выход", "Exit");
 
         HighlightLanguageButtons();
+    }
+
+    private void UpdateCheckButtonVisual()
+    {
+        if (_app.AvailableUpdate is { UpdateAvailable: true } upd)
+        {
+            CheckUpdatesBtn.Content = LocalizationService.T($"Обновить v{upd.LatestVersion}", $"Update v{upd.LatestVersion}");
+            StyleButton(CheckUpdatesBtn, accent: true, danger: false, radius: 9);
+        }
+        else
+        {
+            CheckUpdatesBtn.Content = LocalizationService.T("Обновления", "Updates");
+            StyleButton(CheckUpdatesBtn, accent: false, danger: false, radius: 9);
+        }
     }
 
     private void HighlightLanguageButtons()
@@ -76,6 +92,7 @@ public partial class AppSettingsWindow : Window
     {
         AutostartCheck.IsChecked = AutostartService.IsEnabled();
         StartMenuCheck.IsChecked = ShortcutCreatorService.HasStartMenuShortcut();
+        AutoUpdatesCheck.IsChecked = _app.Config.AutoCheckUpdates;
         OverlayHotkeyCheck.IsChecked = _app.Config.EnableOverlayHotkey;
         SnapGridCheck.IsChecked = _app.Config.SnapToWindowsGrid;
         LockPosCheck.IsChecked = _app.Config.LockPositions;
@@ -160,6 +177,12 @@ public partial class AppSettingsWindow : Window
         ShortcutCreatorService.SetStartMenuShortcut(StartMenuCheck.IsChecked == true);
     }
 
+    private void AutoUpdatesCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        _app.SetAutoCheckUpdates(AutoUpdatesCheck.IsChecked == true);
+    }
+
     private void OverlayHotkeyCheck_Changed(object sender, RoutedEventArgs e)
     {
         if (_isInitializing) return;
@@ -198,42 +221,22 @@ public partial class AppSettingsWindow : Window
 
     private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
     {
+        if (_app.AvailableUpdate is { UpdateAvailable: true } knownUpdate)
+        {
+            _app.OpenUpdateWindow(knownUpdate);
+            return;
+        }
+
         CheckUpdatesBtn.IsEnabled = false;
         CheckUpdatesBtn.Content = "...";
         try
         {
-            var result = await UpdateCheckerService.CheckForUpdatesAsync();
-            if (!result.Success)
-            {
-                ToastNotificationWindow.ShowToast(LocalizationService.T("Не удалось проверить обновления", "Could not check for updates"));
-                return;
-            }
-
-            if (result.UpdateAvailable)
-            {
-                if (ThemedDialog.Confirm(
-                    LocalizationService.T($"Доступна версия v{result.LatestVersion}", $"Version v{result.LatestVersion} available"),
-                    LocalizationService.T(
-                        $"Сейчас установлена v{UpdateCheckerService.CurrentVersion}. Открыть страницу релиза на GitHub для скачивания?",
-                        $"Current version is v{UpdateCheckerService.CurrentVersion}. Open GitHub Releases to download?"),
-                    LocalizationService.T("Открыть GitHub", "Open GitHub"),
-                    LocalizationService.T("Позже", "Later"),
-                    danger: false))
-                {
-                    Process.Start(new ProcessStartInfo(result.ReleaseUrl) { UseShellExecute = true });
-                }
-            }
-            else
-            {
-                ToastNotificationWindow.ShowToast(LocalizationService.T(
-                    $"У вас последняя версия (v{UpdateCheckerService.CurrentVersion})",
-                    $"You are up to date (v{UpdateCheckerService.CurrentVersion})"));
-            }
+            await _app.CheckForUpdatesInteractiveAsync();
         }
         finally
         {
             CheckUpdatesBtn.IsEnabled = true;
-            CheckUpdatesBtn.Content = LocalizationService.T("Обновления", "Updates");
+            UpdateCheckButtonVisual();
         }
     }
 

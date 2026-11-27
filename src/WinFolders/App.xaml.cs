@@ -26,9 +26,12 @@ public partial class App : System.Windows.Application
     private readonly List<FolderWindow> _folderWindows = [];
     private readonly Dictionary<string, FolderSettingsWindow> _openSettings = [];
     private AppSettingsWindow? _appSettingsWindow;
+    private UpdateWindow? _updateWindow;
+    private UpdateCheckResult? _availableUpdate;
 
     public AppConfig Config { get; private set; } = new();
     public bool IsOverlayMode => _isOverlayMode;
+    public UpdateCheckResult? AvailableUpdate => _availableUpdate;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -39,6 +42,19 @@ public partial class App : System.Windows.Application
             LogException(args.Exception);
             args.Handled = true;
         };
+
+        // 0. Self-update swap mode: WinFoldersUpdate-x.y.z.exe --apply-update "<targetExe>" <parentPid>
+        int applyIdx = Array.FindIndex(e.Args, a => a.Equals("--apply-update", StringComparison.OrdinalIgnoreCase));
+        if (applyIdx >= 0 && applyIdx + 1 < e.Args.Length)
+        {
+            string targetExe = e.Args[applyIdx + 1];
+            int parentPid = applyIdx + 2 < e.Args.Length && int.TryParse(e.Args[applyIdx + 2], out int parsedPid)
+                ? parsedPid
+                : 0;
+            InstallEngine.ApplyUpdateAndRelaunch(targetExe, parentPid);
+            Shutdown();
+            return;
+        }
 
         // 1. Uninstall mode: WinFolders.exe --uninstall
         if (e.Args.Any(a => a.Equals("--uninstall", StringComparison.OrdinalIgnoreCase)))
@@ -70,6 +86,25 @@ public partial class App : System.Windows.Application
             Shutdown();
             return;
         }
+
+        // Clean up temporary updater file if we just restarted after an auto-update
+        bool justUpdated = false;
+        int updatedIdx = Array.FindIndex(e.Args, a => a.Equals("--updated-from", StringComparison.OrdinalIgnoreCase));
+        if (updatedIdx >= 0 && updatedIdx + 1 < e.Args.Length)
+        {
+            justUpdated = true;
+            InstallEngine.CleanupTempUpdaterAsync(e.Args[updatedIdx + 1]);
+        }
+
+        try
+        {
+            string? selfPath = Environment.ProcessPath;
+            if (!string.IsNullOrEmpty(selfPath) && File.Exists(selfPath + ".old"))
+            {
+                File.Delete(selfPath + ".old");
+            }
+        }
+        catch { }
 
         _saveDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         _saveDebounceTimer.Tick += (_, _) =>
@@ -105,6 +140,100 @@ public partial class App : System.Windows.Application
         foreach (var folder in Config.Folders)
         {
             SpawnFolderWindow(folder);
+        }
+
+        if (justUpdated)
+        {
+            ToastNotificationWindow.ShowToast(
+                LocalizationService.T(
+                    $"WinFolders обновлён до v{UpdateCheckerService.CurrentVersion}",
+                    $"WinFolders updated to v{UpdateCheckerService.CurrentVersion}"),
+                3200);
+        }
+        else if (Config.AutoCheckUpdates)
+        {
+            _ = RunStartupUpdateCheckAsync();
+        }
+    }
+
+    private async Task RunStartupUpdateCheckAsync()
+    {
+        try
+        {
+            await Task.Delay(5000);
+            var result = await UpdateCheckerService.CheckForUpdatesAsync();
+            if (!result.Success || !result.UpdateAvailable) return;
+
+            await Dispatcher.InvokeAsync(() =>
+            {
+                _availableUpdate = result;
+                RebuildTrayMenu();
+                _appSettingsWindow?.RefreshState();
+
+                if (_trayIcon != null)
+                {
+                    _trayIcon.ShowBalloonTip(
+                        6000,
+                        LocalizationService.T(
+                            $"Доступно обновление WinFolders v{result.LatestVersion}",
+                            $"WinFolders v{result.LatestVersion} is available"),
+                        LocalizationService.T(
+                            "Нажмите, чтобы посмотреть изменения и обновиться в один клик.",
+                            "Click to view what's new and update in one click."),
+                        System.Windows.Forms.ToolTipIcon.Info);
+                }
+            });
+        }
+        catch { }
+    }
+
+    public void SetAutoCheckUpdates(bool enabled)
+    {
+        Config.AutoCheckUpdates = enabled;
+        SaveConfig();
+    }
+
+    public void OpenUpdateWindow(UpdateCheckResult update)
+    {
+        _availableUpdate = update;
+        RebuildTrayMenu();
+        _appSettingsWindow?.RefreshState();
+
+        if (_updateWindow != null && _updateWindow.IsVisible)
+        {
+            _updateWindow.Activate();
+            return;
+        }
+
+        _updateWindow = new UpdateWindow(this, update);
+        _updateWindow.Closed += (_, _) => _updateWindow = null;
+        _updateWindow.Show();
+        _updateWindow.Activate();
+    }
+
+    public async Task CheckForUpdatesInteractiveAsync()
+    {
+        var result = await UpdateCheckerService.CheckForUpdatesAsync();
+        if (!result.Success)
+        {
+            ToastNotificationWindow.ShowToast(LocalizationService.T(
+                "Не удалось проверить обновления",
+                "Could not check for updates"));
+            return;
+        }
+
+        if (result.UpdateAvailable)
+        {
+            OpenUpdateWindow(result);
+        }
+        else
+        {
+            _availableUpdate = null;
+            RebuildTrayMenu();
+            _appSettingsWindow?.RefreshState();
+            ToastNotificationWindow.ShowToast(LocalizationService.T(
+                $"У вас последняя версия (v{UpdateCheckerService.CurrentVersion})",
+                $"You are up to date (v{UpdateCheckerService.CurrentVersion})"));
         }
     }
 
@@ -502,6 +631,13 @@ public partial class App : System.Windows.Application
         };
 
         _trayIcon.DoubleClick += (_, _) => Dispatcher.BeginInvoke(OpenAppSettings);
+        _trayIcon.BalloonTipClicked += (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            if (_availableUpdate is { UpdateAvailable: true } upd)
+            {
+                OpenUpdateWindow(upd);
+            }
+        });
         RebuildTrayMenu();
     }
 
@@ -516,6 +652,22 @@ public partial class App : System.Windows.Application
             ShowCheckMargin = false,
             Font = new System.Drawing.Font("Segoe UI", 9.5f)
         };
+
+        if (_availableUpdate is { UpdateAvailable: true } pendingUpdate)
+        {
+            var updateItem = new System.Windows.Forms.ToolStripMenuItem(
+                LocalizationService.T(
+                    $"↑ Обновить до v{pendingUpdate.LatestVersion}...",
+                    $"↑ Update to v{pendingUpdate.LatestVersion}..."),
+                null,
+                (_, _) => Dispatcher.BeginInvoke(() => OpenUpdateWindow(pendingUpdate)))
+            {
+                ForeColor = System.Drawing.Color.FromArgb(147, 197, 253),
+                Font = new System.Drawing.Font("Segoe UI", 9.5f, System.Drawing.FontStyle.Bold)
+            };
+            menu.Items.Add(updateItem);
+            menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+        }
 
         menu.Items.Add(LocalizationService.T("Настройки WinFolders...", "WinFolders settings..."), null, (_, _) => Dispatcher.BeginInvoke(OpenAppSettings));
         menu.Items.Add(LocalizationService.T("+ Создать новую папку", "+ Create new folder"), null, (_, _) => Dispatcher.BeginInvoke(() => CreateNewFolderNear(_folderWindows.LastOrDefault())));
@@ -578,6 +730,11 @@ public partial class App : System.Windows.Application
         {
             Directory.CreateDirectory(ConfigService.ConfigDirectory);
             Process.Start(new ProcessStartInfo("explorer.exe", ConfigService.ConfigDirectory) { UseShellExecute = true });
+        });
+
+        menu.Items.Add(LocalizationService.T("Проверить обновления...", "Check for updates..."), null, (_, _) =>
+        {
+            Dispatcher.BeginInvoke(async () => await CheckForUpdatesInteractiveAsync());
         });
 
         menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());

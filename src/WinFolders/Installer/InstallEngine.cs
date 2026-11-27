@@ -197,7 +197,7 @@ public static class InstallEngine
         }
     }
 
-    private static bool CanWriteToDirectory(string dir)
+    public static bool CanWriteToDirectory(string dir)
     {
         try
         {
@@ -210,6 +210,201 @@ public static class InstallEngine
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// Launches the freshly downloaded executable in --apply-update mode (auto-elevating via UAC
+    /// if the current installation resides in a protected directory like Program Files).
+    /// </summary>
+    public static bool LaunchDownloadedUpdater(string downloadedExePath)
+    {
+        string? currentExe = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(currentExe) || !File.Exists(downloadedExePath))
+        {
+            return false;
+        }
+
+        string targetDir = Path.GetDirectoryName(currentExe) ?? string.Empty;
+        bool needsElevation = !string.IsNullOrEmpty(targetDir) && !CanWriteToDirectory(targetDir);
+
+        var psi = new ProcessStartInfo
+        {
+            FileName = downloadedExePath,
+            Arguments = $"--apply-update \"{currentExe}\" {Environment.ProcessId}",
+            UseShellExecute = true
+        };
+        if (needsElevation)
+        {
+            psi.Verb = "runas";
+        }
+
+        try
+        {
+            Process.Start(psi);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Executed by the newly downloaded binary when invoked with:
+    ///   WinFoldersUpdate-x.y.z.exe --apply-update "&lt;targetExePath&gt;" &lt;parentPid&gt;
+    /// Atomically replaces the installed binary with rollback protection, updates registry version,
+    /// and relaunches the updated WinFolders.exe.
+    /// </summary>
+    public static void ApplyUpdateAndRelaunch(string targetExePath, int parentPid)
+    {
+        string? selfExe = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(selfExe) || string.IsNullOrWhiteSpace(targetExePath))
+        {
+            return;
+        }
+
+        // 1. Wait for parent WinFolders instance to exit cleanly so the exe file lock is released
+        if (parentPid > 0 && parentPid != Environment.ProcessId)
+        {
+            try
+            {
+                using var parent = Process.GetProcessById(parentPid);
+                if (!parent.WaitForExit(6000))
+                {
+                    try { parent.Kill(entireProcessTree: true); parent.WaitForExit(2000); } catch { }
+                }
+            }
+            catch { }
+        }
+
+        // Ensure no other WinFolders process still holds the target binary
+        int myPid = Environment.ProcessId;
+        foreach (var proc in Process.GetProcessesByName("WinFolders"))
+        {
+            if (proc.Id == myPid) continue;
+            try
+            {
+                if (!proc.WaitForExit(1500))
+                {
+                    proc.Kill(entireProcessTree: true);
+                    proc.WaitForExit(2000);
+                }
+            }
+            catch { }
+        }
+
+        // 2. Atomic swap with rollback safety (.old backup)
+        string targetFull = Path.GetFullPath(targetExePath);
+        string targetDir = Path.GetDirectoryName(targetFull) ?? string.Empty;
+        string backupPath = targetFull + ".old";
+
+        if (!string.IsNullOrEmpty(targetDir))
+        {
+            Directory.CreateDirectory(targetDir);
+        }
+
+        bool swapped = false;
+        Exception? lastError = null;
+        for (int attempt = 0; attempt < 8; attempt++)
+        {
+            try
+            {
+                if (File.Exists(backupPath))
+                {
+                    try { File.Delete(backupPath); } catch { }
+                }
+
+                if (File.Exists(targetFull))
+                {
+                    File.Move(targetFull, backupPath, overwrite: true);
+                }
+
+                File.Copy(selfExe, targetFull, overwrite: true);
+                swapped = true;
+
+                try { if (File.Exists(backupPath)) File.Delete(backupPath); } catch { }
+                break;
+            }
+            catch (Exception ex)
+            {
+                lastError = ex;
+                // Restore backup if target was moved away before copy succeeded
+                try
+                {
+                    if (!File.Exists(targetFull) && File.Exists(backupPath))
+                    {
+                        File.Move(backupPath, targetFull, overwrite: true);
+                    }
+                }
+                catch { }
+                Thread.Sleep(350);
+            }
+        }
+
+        if (!swapped)
+        {
+            ThemedDialog.Info(
+                LocalizationService.T("Ошибка обновления", "Update failed"),
+                LocalizationService.T(
+                    $"Не удалось заменить файл приложения:\n{lastError?.Message}",
+                    $"Could not replace the application file:\n{lastError?.Message}"));
+            return;
+        }
+
+        // 3. Keep Windows Installed Apps version & size in sync when registered
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(UninstallKeyPath, writable: true);
+            if (key != null)
+            {
+                long sizeKb = Math.Max(1, new FileInfo(targetFull).Length / 1024);
+                key.SetValue("DisplayVersion", UpdateCheckerService.CurrentVersion);
+                key.SetValue("EstimatedSize", (int)sizeKb, RegistryValueKind.DWord);
+            }
+        }
+        catch { }
+
+        // 4. Relaunch the newly updated WinFolders.exe and tell it to clean up our temporary file
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = targetFull,
+                Arguments = $"--updated-from \"{selfExe}\"",
+                WorkingDirectory = targetDir,
+                UseShellExecute = true
+            });
+        }
+        catch { }
+    }
+
+    public static void CleanupTempUpdaterAsync(string tempExePath)
+    {
+        _ = Task.Run(async () =>
+        {
+            for (int i = 0; i < 10; i++)
+            {
+                await Task.Delay(600);
+                try
+                {
+                    if (File.Exists(tempExePath))
+                    {
+                        File.Delete(tempExePath);
+                    }
+
+                    string? dir = Path.GetDirectoryName(tempExePath);
+                    if (!string.IsNullOrEmpty(dir) &&
+                        dir.EndsWith("WinFolders-Update", StringComparison.OrdinalIgnoreCase) &&
+                        Directory.Exists(dir) &&
+                        !Directory.EnumerateFileSystemEntries(dir).Any())
+                    {
+                        Directory.Delete(dir);
+                    }
+                    break;
+                }
+                catch { }
+            }
+        });
     }
 
     private static void RegisterUninstallEntry(string installDir, string exePath, int sizeKb)
