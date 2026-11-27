@@ -39,7 +39,7 @@
                        VerticalAlignment="Center"/>
 
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                    <TextBlock x:Name="AppTitleText" Text="WinFolders · v1.3.0" FontSize="15" FontWeight="SemiBold" Foreground="#F3F4F6"/>
+                    <TextBlock x:Name="AppTitleText" Text="WinFolders · v1.3.1" FontSize="15" FontWeight="SemiBold" Foreground="#F3F4F6"/>
                     <TextBlock x:Name="SubtitleText" Text="Настройки программы и Windows" FontSize="11" Foreground="#94A3B8"/>
                 </StackPanel>
 
