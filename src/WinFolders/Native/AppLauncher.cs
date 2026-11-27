@@ -153,11 +153,7 @@ public static class AppLauncher
         }
         catch (Exception ex)
         {
-            System.Windows.MessageBox.Show(
-                $"Не удалось запустить:\n{targetPath}\n\n{ex.Message}",
-                "WinFolders",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
+            WinFolders.Windows.ToastNotificationWindow.ShowToast($"Не удалось запустить: {ex.Message}", 3200);
         }
     }
 

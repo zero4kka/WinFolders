@@ -1,0 +1,16 @@
+<Window x:Class="WinFolders.Windows.GridSnapPreviewWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        IsHitTestVisible="False">
+    <Border x:Name="GhostBorder"
+            CornerRadius="28"
+            Background="#223B82F6"
+            BorderBrush="#9960A5FA"
+            BorderThickness="1.5"/>
+</Window>

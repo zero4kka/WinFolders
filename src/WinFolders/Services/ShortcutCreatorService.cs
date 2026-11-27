@@ -57,17 +57,25 @@ public static class ShortcutCreatorService
                 return;
             }
 
-            string? exePath = Process.GetCurrentProcess().MainModule?.FileName;
+            string? exePath = Environment.ProcessPath;
             if (string.IsNullOrWhiteSpace(exePath)) return;
+            CreateShortcutAt(lnkPath, exePath);
+        }
+        catch { }
+    }
 
+    public static void CreateShortcutAt(string lnkPath, string targetExe)
+    {
+        try
+        {
             var link = (IShellLinkW)new ShellLink();
             try
             {
-                link.SetPath(exePath);
-                string? workDir = Path.GetDirectoryName(exePath);
+                link.SetPath(targetExe);
+                string? workDir = Path.GetDirectoryName(targetExe);
                 if (!string.IsNullOrEmpty(workDir)) link.SetWorkingDirectory(workDir);
                 link.SetDescription("WinFolders — папки рабочего стола Windows");
-                link.SetIconLocation(exePath, 0);
+                link.SetIconLocation(targetExe, 0);
 
                 var file = (IPersistFile)link;
                 file.Save(lnkPath, false);
@@ -77,9 +85,6 @@ public static class ShortcutCreatorService
                 Marshal.ReleaseComObject(link);
             }
         }
-        catch
-        {
-            // Ignore shell shortcut errors silently
-        }
+        catch { }
     }
 }

@@ -4,6 +4,8 @@ using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Microsoft.Win32;
+using WinFolders.Installer;
 using WinFolders.Models;
 using WinFolders.Native;
 using WinFolders.Services;
@@ -13,11 +15,11 @@ namespace WinFolders;
 
 public partial class App : System.Windows.Application
 {
-
     private Mutex? _singleInstanceMutex;
     private System.Windows.Forms.NotifyIcon? _trayIcon;
     private DispatcherTimer? _saveDebounceTimer;
     private DispatcherTimer? _fullscreenCheckTimer;
+    private DispatcherTimer? _sharedLiquidGlassTimer;
     private bool _hasPendingSave;
     private readonly List<FolderWindow> _folderWindows = [];
     private readonly Dictionary<string, FolderSettingsWindow> _openSettings = [];
@@ -35,14 +37,33 @@ public partial class App : System.Windows.Application
             args.Handled = true;
         };
 
+        // 1. Uninstall mode: WinFolders.exe --uninstall
+        if (e.Args.Any(a => a.Equals("--uninstall", StringComparison.OrdinalIgnoreCase)))
+        {
+            InstallEngine.RunInteractiveUninstall();
+            Shutdown();
+            return;
+        }
+
+        // 2. Unified single-runtime Installer mode: WinFoldersSetup*.exe or --install
+        string exeName = Path.GetFileName(Environment.ProcessPath ?? string.Empty);
+        bool isInstallerMode =
+            e.Args.Any(a => a.Equals("--install", StringComparison.OrdinalIgnoreCase)) ||
+            exeName.Contains("Setup", StringComparison.OrdinalIgnoreCase);
+
+        if (isInstallerMode)
+        {
+            var installerWin = new InstallerWindow();
+            MainWindow = installerWin;
+            installerWin.Show();
+            return;
+        }
+
+        // 3. Normal Desktop Widget mode
         _singleInstanceMutex = new Mutex(true, "WinFolders_SingleInstance_Mutex_v1", out bool isFirstInstance);
         if (!isFirstInstance)
         {
-            System.Windows.MessageBox.Show(
-                "WinFolders уже запущен в системном трее.",
-                "WinFolders",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
+            ThemedDialog.Info("WinFolders уже запущен", "Программа уже работает в системном трее. Нажмите дважды на её иконку, чтобы открыть настройки.");
             Shutdown();
             return;
         }
@@ -61,7 +82,13 @@ public partial class App : System.Windows.Application
         _fullscreenCheckTimer.Tick += OnFullscreenCheckTick;
         _fullscreenCheckTimer.Start();
 
+        _sharedLiquidGlassTimer = new DispatcherTimer(DispatcherPriority.Render);
+        _sharedLiquidGlassTimer.Tick += OnSharedLiquidGlassTick;
+
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+
         Config = ConfigService.LoadOrCreate();
+        UpdateSharedLiquidGlassTimer();
 
         InitializeTrayIcon();
 
@@ -71,29 +98,82 @@ public partial class App : System.Windows.Application
         }
     }
 
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            foreach (var fw in _folderWindows)
+            {
+                fw.EnsureOnVisibleMonitor();
+            }
+        }, DispatcherPriority.Background);
+    }
+
+    private void OnSharedLiquidGlassTick(object? sender, EventArgs e)
+    {
+        bool anyActive = false;
+        foreach (var fw in _folderWindows)
+        {
+            if (fw.Folder.LiquidGlassEnabled)
+            {
+                anyActive = true;
+                fw.OnSharedLiquidGlassTick();
+            }
+        }
+
+        if (!anyActive)
+        {
+            _sharedLiquidGlassTimer?.Stop();
+        }
+    }
+
     private void OnFullscreenCheckTick(object? sender, EventArgs e)
     {
         bool pauseEnabled = Config.PauseLiquidGlassInFullscreen;
         foreach (var fw in _folderWindows)
         {
-            if (!fw.Folder.LiquidGlassEnabled)
-                continue;
+            if (!fw.Folder.LiquidGlassEnabled) continue;
 
             bool shouldPause = pauseEnabled && FullscreenDetector.IsFullscreenActiveForWindow(fw);
             fw.SetLiquidGlassPaused(shouldPause);
         }
     }
 
+    public void UpdateSharedLiquidGlassTimer()
+    {
+        if (_sharedLiquidGlassTimer == null) return;
+
+        bool anyEnabled = Config.Folders.Any(f => f.LiquidGlassEnabled);
+        if (!anyEnabled)
+        {
+            _sharedLiquidGlassTimer.Stop();
+            return;
+        }
+
+        int fps = Math.Clamp(Config.LiquidGlassFps, 5, 60);
+        _sharedLiquidGlassTimer.Interval = TimeSpan.FromMilliseconds(1000.0 / fps);
+        if (!_sharedLiquidGlassTimer.IsEnabled)
+        {
+            _sharedLiquidGlassTimer.Start();
+        }
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
+        SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         _fullscreenCheckTimer?.Stop();
+        _sharedLiquidGlassTimer?.Stop();
         FlushConfigSave();
         if (_trayIcon != null)
         {
             _trayIcon.Visible = false;
             _trayIcon.Dispose();
         }
-        _singleInstanceMutex?.ReleaseMutex();
+        try
+        {
+            _singleInstanceMutex?.ReleaseMutex();
+        }
+        catch { }
         _singleInstanceMutex?.Dispose();
         base.OnExit(e);
     }
@@ -103,17 +183,14 @@ public partial class App : System.Windows.Application
         var win = new FolderWindow(folder, this);
         _folderWindows.Add(win);
         win.Show();
+        UpdateSharedLiquidGlassTimer();
     }
 
-    /// <summary>
-    /// Creates a new folder placed cleanly next to the source folder (or in the next non-overlapping slot).
-    /// </summary>
     public void CreateNewFolderNear(FolderWindow? anchor = null)
     {
         double baseLeft = anchor != null ? anchor.Left + anchor.Width + 18 : 80 + _folderWindows.Count * 40;
         double baseTop = anchor != null ? anchor.Top : 80 + _folderWindows.Count * 40;
 
-        // If the target position runs off the right edge of the monitor, wrap to the next row below
         if (anchor != null && anchor.IsLoaded)
         {
             var dpi = VisualTreeHelper.GetDpi(anchor);
@@ -141,7 +218,7 @@ public partial class App : System.Windows.Application
             CornerRadius = inheritStyleFrom?.CornerRadius ?? 28,
             BackgroundHex = inheritStyleFrom?.BackgroundHex ?? "#121216",
             BackgroundOpacity = inheritStyleFrom?.BackgroundOpacity ?? 0.30,
-            BlurEnabled = inheritStyleFrom?.BlurEnabled ?? true,
+            ShowRimAndBorder = inheritStyleFrom?.ShowRimAndBorder ?? true,
             LiquidGlassEnabled = inheritStyleFrom?.LiquidGlassEnabled ?? true,
             ShowTileBackground = inheritStyleFrom?.ShowTileBackground ?? true,
             TileOpacity = inheritStyleFrom?.TileOpacity ?? 0.16,
@@ -165,8 +242,95 @@ public partial class App : System.Windows.Application
         _folderWindows.Remove(window);
         Config.Folders.Remove(window.Folder);
         window.Close();
+        UpdateSharedLiquidGlassTimer();
         SaveConfig();
         RebuildTrayMenu();
+    }
+
+    public void MoveItemBetweenFolders(string sourceFolderId, string itemId, FolderWindow targetWindow)
+    {
+        var sourceWin = _folderWindows.FirstOrDefault(w => w.Folder.Id == sourceFolderId);
+        if (sourceWin == null || sourceWin == targetWindow) return;
+
+        var item = sourceWin.Folder.Items.FirstOrDefault(i => i.Id == itemId);
+        if (item == null) return;
+
+        if (targetWindow.Folder.Items.Any(x => string.Equals(x.TargetPath, item.TargetPath, StringComparison.OrdinalIgnoreCase)))
+        {
+            ToastNotificationWindow.ShowToast($"«{item.Name}» уже есть в «{targetWindow.Folder.Name}»");
+            return;
+        }
+
+        sourceWin.Folder.Items.Remove(item);
+        targetWindow.Folder.Items.Add(item);
+        SaveConfig();
+        sourceWin.ApplyVisualsAndLayout();
+        targetWindow.ApplyVisualsAndLayout();
+        ToastNotificationWindow.ShowToast($"Перенесено в «{targetWindow.Folder.Name}»");
+    }
+
+    public void ExportConfig()
+    {
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Экспорт настроек WinFolders",
+            Filter = "Конфигурация WinFolders (*.json)|*.json",
+            FileName = $"WinFolders-backup-{DateTime.Now:yyyy-MM-dd}.json"
+        };
+
+        if (dlg.ShowDialog() == true)
+        {
+            try
+            {
+                FlushConfigSave();
+                ConfigService.SaveToFile(Config, dlg.FileName);
+                ToastNotificationWindow.ShowToast("Конфигурация успешно экспортирована");
+            }
+            catch (Exception ex)
+            {
+                ThemedDialog.Info("Ошибка экспорта", ex.Message);
+            }
+        }
+    }
+
+    public void ImportConfig()
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Импорт настроек WinFolders",
+            Filter = "Конфигурация WinFolders (*.json)|*.json"
+        };
+
+        if (dlg.ShowDialog() == true)
+        {
+            try
+            {
+                var loaded = ConfigService.LoadFromFile(dlg.FileName);
+                if (loaded == null)
+                {
+                    ThemedDialog.Info("Неверный файл", "Выбранный JSON-файл не содержит папок WinFolders.");
+                    return;
+                }
+
+                // Close open settings & existing folder windows, then respawn from imported config
+                foreach (var sw in _openSettings.Values.ToList()) sw.Close();
+                _openSettings.Clear();
+                foreach (var fw in _folderWindows.ToList()) fw.Close();
+                _folderWindows.Clear();
+
+                Config = loaded;
+                ConfigService.Save(Config);
+                foreach (var folder in Config.Folders) SpawnFolderWindow(folder);
+                UpdateSharedLiquidGlassTimer();
+                RebuildTrayMenu();
+                _appSettingsWindow?.RefreshState();
+                ToastNotificationWindow.ShowToast($"Импортировано папок: {Config.Folders.Count}");
+            }
+            catch (Exception ex)
+            {
+                ThemedDialog.Info("Ошибка импорта", ex.Message);
+            }
+        }
     }
 
     public void OpenAppSettings()
@@ -227,10 +391,7 @@ public partial class App : System.Windows.Application
     public void SetLiquidGlassFps(int fps)
     {
         Config.LiquidGlassFps = Math.Clamp(fps, 5, 60);
-        foreach (var fw in _folderWindows)
-        {
-            fw.UpdateLiquidGlassFps();
-        }
+        UpdateSharedLiquidGlassTimer();
         SaveConfig();
     }
 
@@ -249,6 +410,7 @@ public partial class App : System.Windows.Application
 
     public void SaveConfig()
     {
+        UpdateSharedLiquidGlassTimer();
         _hasPendingSave = true;
         if (_saveDebounceTimer != null)
         {
@@ -269,10 +431,7 @@ public partial class App : System.Windows.Application
         {
             ConfigService.Save(Config);
         }
-        catch
-        {
-            // Avoid crashing UI on transient file lock
-        }
+        catch { }
     }
 
     private void InitializeTrayIcon()
@@ -285,7 +444,6 @@ public partial class App : System.Windows.Application
         };
 
         _trayIcon.DoubleClick += (_, _) => Dispatcher.BeginInvoke(OpenAppSettings);
-
         RebuildTrayMenu();
     }
 
@@ -364,7 +522,6 @@ public partial class App : System.Windows.Application
         _trayIcon.ContextMenuStrip = menu;
         if (old != null)
         {
-            // Dispose previous menu asynchronously after any active WinForms Click handler finishes.
             Dispatcher.BeginInvoke(() => old.Dispose(), DispatcherPriority.Background);
         }
     }
@@ -394,7 +551,7 @@ public partial class App : System.Windows.Application
         }
         catch { }
 
-        string? exePath = Process.GetCurrentProcess().MainModule?.FileName;
+        string? exePath = Environment.ProcessPath;
         if (!string.IsNullOrEmpty(exePath))
         {
             var associated = Icon.ExtractAssociatedIcon(exePath);

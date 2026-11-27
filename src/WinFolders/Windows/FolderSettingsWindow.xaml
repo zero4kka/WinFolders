@@ -239,6 +239,9 @@
                             <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
                                 <Button x:Name="AddFileBtn" Content="+ Файл" Height="24" Padding="8,0" Margin="0,0,5,0" FontSize="11" Click="AddFile_Click"/>
                                 <Button x:Name="AddDirBtn" Content="+ Папка" Height="24" Padding="8,0" Margin="0,0,5,0" FontSize="11" Click="AddDirectory_Click"/>
+                                <Button x:Name="EditItemBtn" Width="24" Height="24" Margin="0,0,4,0" ToolTip="Изменить имя и иконку выбранного элемента" Click="EditItem_Click">
+                                    <Path Data="M 1.5,8.5 L 1.5,6.8 L 6.8,1.5 L 8.5,3.2 L 3.2,8.5 Z" Width="10" Height="10" Stretch="None" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.25" StrokeLineJoin="Round"/>
+                                </Button>
                                 <Button x:Name="UpBtn" Width="24" Height="24" Margin="0,0,4,0" ToolTip="Выше (сделать большой иконкой)" Click="MoveUp_Click">
                                     <Path Data="M 1.5,6.5 L 5,3 L 8.5,6.5" Width="10" Height="9" Stretch="None" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
                                 </Button>
@@ -256,6 +259,7 @@
                                      Height="126"
                                      Background="Transparent"
                                      BorderThickness="0"
+                                     MouseDoubleClick="ItemsListBox_MouseDoubleClick"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>

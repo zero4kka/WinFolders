@@ -5,12 +5,12 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Shapes;
+using WinFolders.Windows;
 using Color = System.Windows.Media.Color;
 
-namespace WinFoldersSetup;
+namespace WinFolders.Installer;
 
-public partial class MainWindow : Window
+public partial class InstallerWindow : Window
 {
     private readonly InstallOptions _options = new();
     private int _currentStep = 0;
@@ -30,7 +30,7 @@ public partial class MainWindow : Window
     private static readonly SolidColorBrush IdleTileBorder = FreezeBrush(Color.FromArgb(26, 255, 255, 255));
     private static readonly SolidColorBrush IdleForeground = FreezeBrush(Color.FromRgb(148, 163, 184));
 
-    public MainWindow()
+    public InstallerWindow()
     {
         InitializeComponent();
 
@@ -72,22 +72,23 @@ public partial class MainWindow : Window
 
     private void UpdateDiskSpace()
     {
+        string req = InstallEngine.FormatRequiredSize();
         try
         {
-            string? root = System.IO.Path.GetPathRoot(PathTextBox.Text.Trim());
+            string? root = Path.GetPathRoot(PathTextBox.Text.Trim());
             if (!string.IsNullOrEmpty(root))
             {
                 var drive = new DriveInfo(root);
                 if (drive.IsReady)
                 {
                     double freeGb = drive.AvailableFreeSpace / (1024.0 * 1024.0 * 1024.0);
-                    DiskSpaceText.Text = $"Свободно на диске {drive.Name.TrimEnd('\\')}: {freeGb:F1} ГБ · Требуется < 2 МБ";
+                    DiskSpaceText.Text = $"Свободно на диске {drive.Name.TrimEnd('\\')}: {freeGb:F1} ГБ · Требуется {req}";
                     return;
                 }
             }
         }
         catch { }
-        DiskSpaceText.Text = "Требуется < 2 МБ";
+        DiskSpaceText.Text = $"Требуется {req}";
     }
 
     private void GoToStep(int nextStep)
@@ -101,7 +102,6 @@ public partial class MainWindow : Window
         StepInstallPanel.Visibility = _currentStep == 2 ? Visibility.Visible : Visibility.Collapsed;
         StepFinishPanel.Visibility = _currentStep == 3 ? Visibility.Visible : Visibility.Collapsed;
 
-        // Smooth slide + fade transition at 120 FPS
         var ease = new QuinticEase { EasingMode = EasingMode.EaseOut };
         var slide = new DoubleAnimation(forward ? 24 : -24, 0, TimeSpan.FromMilliseconds(230)) { EasingFunction = ease };
         var fade = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease };
@@ -132,32 +132,24 @@ public partial class MainWindow : Window
             case 0:
                 StepIndicatorText.Text = "Шаг 1 из 4 · Выбор папки";
                 BackBtn.Visibility = Visibility.Collapsed;
-                NextBtn.Visibility = Visibility.Visible;
                 NextBtn.IsEnabled = true;
                 NextBtn.Content = "Далее";
                 break;
-
             case 1:
                 StepIndicatorText.Text = "Шаг 2 из 4 · Настройки";
                 BackBtn.Visibility = Visibility.Visible;
-                BackBtn.IsEnabled = true;
-                NextBtn.Visibility = Visibility.Visible;
                 NextBtn.IsEnabled = true;
                 NextBtn.Content = "Установить";
                 break;
-
             case 2:
                 StepIndicatorText.Text = "Шаг 3 из 4 · Установка";
                 BackBtn.Visibility = Visibility.Collapsed;
-                NextBtn.Visibility = Visibility.Visible;
                 NextBtn.IsEnabled = false;
                 NextBtn.Content = "Установка...";
                 break;
-
             case 3:
                 StepIndicatorText.Text = "Шаг 4 из 4 · Готово";
                 BackBtn.Visibility = Visibility.Collapsed;
-                NextBtn.Visibility = Visibility.Visible;
                 NextBtn.IsEnabled = true;
                 NextBtn.Content = "Завершить";
                 break;
@@ -211,9 +203,7 @@ public partial class MainWindow : Window
         }
 
         if (doneBadge != null)
-        {
             doneBadge.Visibility = stepIndex < _currentStep ? Visibility.Visible : Visibility.Collapsed;
-        }
 
         double targetScale = isActive ? 1.04 : 0.97;
         if (animate)
@@ -238,7 +228,7 @@ public partial class MainWindow : Window
         _options.InstallDirectory = PathTextBox.Text.Trim();
         if (string.IsNullOrWhiteSpace(_options.InstallDirectory))
         {
-            System.Windows.MessageBox.Show("Укажите корректную папку установки.", "WinFolders", MessageBoxButton.OK, MessageBoxImage.Warning);
+            ThemedDialog.Info("Укажите путь", "Пожалуйста, выберите корректную папку установки.");
             GoToStep(0);
             return;
         }
@@ -274,7 +264,7 @@ public partial class MainWindow : Window
         try
         {
             _installedExePath = await InstallEngine.InstallAsync(_options, progress);
-            FinishSummaryText.Text = $"WinFolders установлен в {_options.InstallDirectory}. Вы сможете менять любые параметры в трее или через меню папки.";
+            FinishSummaryText.Text = $"WinFolders установлен в {_options.InstallDirectory}. Меняйте настройки в трее или ПКМ по папке.";
             _isInstalling = false;
             CloseBtn.IsEnabled = true;
             GoToStep(3);
@@ -283,36 +273,20 @@ public partial class MainWindow : Window
         {
             _isInstalling = false;
             CloseBtn.IsEnabled = true;
-            System.Windows.MessageBox.Show(
-                "Нет прав на запись в выбранную папку.\nВыберите папку в AppData или запустите установщик от имени администратора.",
-                "Ошибка доступа",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
+            ThemedDialog.Info("Нет прав на запись", "Выберите папку в AppData или запустите установщик от имени администратора.");
             GoToStep(0);
         }
         catch (Exception ex)
         {
             _isInstalling = false;
             CloseBtn.IsEnabled = true;
-            System.Windows.MessageBox.Show(
-                $"Ошибка во время установки:\n{ex.Message}",
-                "Ошибка установки",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+            ThemedDialog.Info("Ошибка установки", ex.Message);
             GoToStep(0);
         }
     }
 
-    private void Tile0_Click(object sender, MouseButtonEventArgs e)
-    {
-        if (!_isInstalling && _currentStep < 2) GoToStep(0);
-    }
-
-    private void Tile1_Click(object sender, MouseButtonEventArgs e)
-    {
-        if (!_isInstalling && _currentStep < 2) GoToStep(1);
-    }
-
+    private void Tile0_Click(object sender, MouseButtonEventArgs e) { if (!_isInstalling && _currentStep < 2) GoToStep(0); }
+    private void Tile1_Click(object sender, MouseButtonEventArgs e) { if (!_isInstalling && _currentStep < 2) GoToStep(1); }
     private void PathTextBox_TextChanged(object sender, TextChangedEventArgs e) => UpdateDiskSpace();
 
     private void BrowseBtn_Click(object sender, RoutedEventArgs e)
@@ -328,68 +302,37 @@ public partial class MainWindow : Window
         {
             string picked = dlg.SelectedPath;
             if (!picked.EndsWith("WinFolders", StringComparison.OrdinalIgnoreCase))
-            {
-                picked = System.IO.Path.Combine(picked, "WinFolders");
-            }
+                picked = Path.Combine(picked, "WinFolders");
             PathTextBox.Text = picked;
         }
     }
 
-    private void PresetLocalAppData_Click(object sender, RoutedEventArgs e)
-    {
-        PathTextBox.Text = System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Programs",
-            "WinFolders");
-    }
+    private void PresetLocalAppData_Click(object sender, RoutedEventArgs e) =>
+        PathTextBox.Text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "WinFolders");
 
-    private void PresetProgramFiles_Click(object sender, RoutedEventArgs e)
-    {
-        PathTextBox.Text = System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-            "WinFolders");
-    }
+    private void PresetProgramFiles_Click(object sender, RoutedEventArgs e) =>
+        PathTextBox.Text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WinFolders");
 
-    private void BackBtn_Click(object sender, RoutedEventArgs e)
-    {
-        if (_currentStep == 1) GoToStep(0);
-    }
+    private void BackBtn_Click(object sender, RoutedEventArgs e) { if (_currentStep == 1) GoToStep(0); }
 
     private async void NextBtn_Click(object sender, RoutedEventArgs e)
     {
         switch (_currentStep)
         {
-            case 0:
-                GoToStep(1);
-                break;
-
-            case 1:
-                await StartInstallationAsync();
-                break;
-
+            case 0: GoToStep(1); break;
+            case 1: await StartInstallationAsync(); break;
             case 3:
                 if (LaunchNowCheck.IsChecked == true && !string.IsNullOrWhiteSpace(_installedExePath) && File.Exists(_installedExePath))
                 {
-                    try
-                    {
-                        Process.Start(new ProcessStartInfo(_installedExePath) { UseShellExecute = true });
-                    }
-                    catch { }
+                    try { Process.Start(new ProcessStartInfo(_installedExePath) { UseShellExecute = true }); } catch { }
                 }
                 AnimatedClose();
                 break;
         }
     }
 
-    private void CloseBtn_Click(object sender, RoutedEventArgs e)
-    {
-        if (!_isInstalling) AnimatedClose();
-    }
-
-    private void Window_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
-    {
-        if (e.Key == Key.Escape && !_isInstalling) AnimatedClose();
-    }
+    private void CloseBtn_Click(object sender, RoutedEventArgs e) { if (!_isInstalling) AnimatedClose(); }
+    private void Window_KeyDown(object sender, System.Windows.Input.KeyEventArgs e) { if (e.Key == Key.Escape && !_isInstalling) AnimatedClose(); }
 
     private void AnimatedClose()
     {
@@ -406,7 +349,11 @@ public partial class MainWindow : Window
         Timeline.SetDesiredFrameRate(sy, 120);
         Timeline.SetDesiredFrameRate(op, 120);
 
-        op.Completed += (_, _) => Close();
+        op.Completed += (_, _) =>
+        {
+            Close();
+            System.Windows.Application.Current.Shutdown();
+        };
         WindowScale.BeginAnimation(ScaleTransform.ScaleXProperty, sx);
         WindowScale.BeginAnimation(ScaleTransform.ScaleYProperty, sy);
         BeginAnimation(OpacityProperty, op);

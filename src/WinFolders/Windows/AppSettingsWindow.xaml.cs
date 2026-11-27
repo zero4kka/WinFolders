@@ -21,6 +21,8 @@ public partial class AppSettingsWindow : Window
         _app = app;
 
         StyleButton(CloseBtn, accent: false, danger: false, radius: 13);
+        StyleButton(ExportBtn, accent: false, danger: false, radius: 9);
+        StyleButton(ImportBtn, accent: false, danger: false, radius: 9);
         StyleButton(NewFolderBtn, accent: true, danger: false, radius: 10);
         StyleButton(OpenConfigBtn, accent: false, danger: false, radius: 10);
         StyleButton(ExitBtn, accent: false, danger: true, radius: 10);
@@ -148,6 +150,9 @@ public partial class AppSettingsWindow : Window
         FpsValText.Text = $"{fps} FPS";
         _app.SetLiquidGlassFps(fps);
     }
+
+    private void Export_Click(object sender, RoutedEventArgs e) => _app.ExportConfig();
+    private void Import_Click(object sender, RoutedEventArgs e) => _app.ImportConfig();
 
     private void NewFolder_Click(object sender, RoutedEventArgs e) => _app.CreateNewFolderNear();
 

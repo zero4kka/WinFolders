@@ -1,14 +1,16 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media;
 
 namespace WinFolders.Native;
 
 /// <summary>
 /// Pins folder widget windows to the Windows desktop layer:
 /// - Hidden from Alt+Tab and taskbar (WS_EX_TOOLWINDOW)
-/// - Survives Win+D ("Show Desktop") by using Progman/WorkerW as owner
-/// - Stays below regular application windows
+/// - Survives Win+D ("Show Desktop") via Progman/WorkerW owner
+/// - Automatically re-attaches if explorer.exe restarts (TaskbarCreated message)
+/// - Clamps off-screen folders back onto visible monitors after display changes
 /// </summary>
 public static class DesktopWindowHelper
 {
@@ -16,12 +18,14 @@ public static class DesktopWindowHelper
     private const int GWLP_HWNDPARENT = -8;
     private const long WS_EX_TOOLWINDOW = 0x00000080L;
     private const long WS_EX_APPWINDOW = 0x00040000L;
+    private const long WS_EX_TRANSPARENT = 0x00000020L;
     private const long WS_EX_NOACTIVATE = 0x08000000L;
 
     private const int WM_WINDOWPOSCHANGING = 0x0046;
     private const uint SWP_NOZORDER = 0x0004;
     private const uint SWP_NOACTIVATE = 0x0010;
     private static readonly IntPtr HWND_BOTTOM = new(1);
+    private static readonly int WM_TASKBARCREATED = RegisterWindowMessage("TaskbarCreated");
 
     [StructLayout(LayoutKind.Sequential)]
     private struct WINDOWPOS
@@ -36,6 +40,9 @@ public static class DesktopWindowHelper
     }
 
     private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+
+    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern int RegisterWindowMessage(string lpString);
 
     [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern IntPtr FindWindow(string? lpClassName, string? lpWindowName);
@@ -69,9 +76,6 @@ public static class DesktopWindowHelper
     private static IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong) =>
         IntPtr.Size == 8 ? SetWindowLongPtr64(hWnd, nIndex, dwNewLong) : new IntPtr(SetWindowLong32(hWnd, nIndex, dwNewLong.ToInt32()));
 
-    /// <summary>
-    /// Locates the desktop shell host window (Progman or WorkerW that contains SHELLDLL_DefView).
-    /// </summary>
     public static IntPtr FindDesktopShellHost()
     {
         IntPtr progman = FindWindow("Progman", null);
@@ -95,32 +99,32 @@ public static class DesktopWindowHelper
         return workerHost != IntPtr.Zero ? workerHost : progman;
     }
 
-    /// <summary>
-    /// Configures a folder widget window to behave like a native desktop widget.
-    /// </summary>
     public static void AttachToDesktopLayer(Window window)
     {
         var hwnd = new WindowInteropHelper(window).Handle;
         if (hwnd == IntPtr.Zero) return;
 
-        // Remove from taskbar / Alt+Tab
         long exStyle = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
         exStyle = (exStyle | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW;
         SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(exStyle));
 
-        // Set desktop shell host as owner so Win+D keeps the widget visible on the desktop
+        ReattachOwnerAndBottom(hwnd);
+
+        var source = HwndSource.FromHwnd(hwnd);
+        source?.AddHook(DesktopLayerWndProc);
+    }
+
+    private static void ReattachOwnerAndBottom(IntPtr hwnd)
+    {
         IntPtr desktopHost = FindDesktopShellHost();
         if (desktopHost != IntPtr.Zero)
         {
             SetWindowLongPtr(hwnd, GWLP_HWNDPARENT, desktopHost);
         }
 
-        // First place at the bottom of normal Z-order (still above its desktop owner),
-        // then hook WndProc so clicking/moving does not raise it above regular windows.
-        SendToBottom(window);
-
-        var source = HwndSource.FromHwnd(hwnd);
-        source?.AddHook(DesktopLayerWndProc);
+        const uint SWP_NOSIZE = 0x0001;
+        const uint SWP_NOMOVE = 0x0002;
+        SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
     }
 
     public static void HideFromAltTab(Window window)
@@ -133,22 +137,60 @@ public static class DesktopWindowHelper
         SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(exStyle));
     }
 
-    public static void SendToBottom(Window window)
+    public static void MakeClickThroughOverlay(Window window)
     {
         var hwnd = new WindowInteropHelper(window).Handle;
         if (hwnd == IntPtr.Zero) return;
 
-        const uint SWP_NOSIZE = 0x0001;
-        const uint SWP_NOMOVE = 0x0002;
-        SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
+        long exStyle = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
+        exStyle = (exStyle | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE) & ~WS_EX_APPWINDOW;
+        SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(exStyle));
+    }
+
+    /// <summary>
+    /// Clamps a window back into the nearest visible monitor's working area
+    /// (prevents folders from disappearing after monitor disconnect or resolution change).
+    /// </summary>
+    public static bool EnsureInsideVisibleScreen(Window window)
+    {
+        if (!window.IsLoaded) return false;
+
+        var dpi = VisualTreeHelper.GetDpi(window);
+        double w = window.ActualWidth > 0 ? window.ActualWidth : window.Width;
+        double h = window.ActualHeight > 0 ? window.ActualHeight : window.Height;
+        int cx = (int)Math.Round((window.Left + w / 2.0) * dpi.DpiScaleX);
+        int cy = (int)Math.Round((window.Top + h / 2.0) * dpi.DpiScaleY);
+
+        var screen = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(cx, cy));
+        double workLeft = screen.WorkingArea.Left / dpi.DpiScaleX;
+        double workTop = screen.WorkingArea.Top / dpi.DpiScaleY;
+        double workRight = screen.WorkingArea.Right / dpi.DpiScaleX;
+        double workBottom = screen.WorkingArea.Bottom / dpi.DpiScaleY;
+
+        double clampedLeft = Math.Clamp(window.Left, workLeft + 4, Math.Max(workLeft + 4, workRight - w - 4));
+        double clampedTop = Math.Clamp(window.Top, workTop + 4, Math.Max(workTop + 4, workBottom - h - 4));
+
+        if (Math.Abs(clampedLeft - window.Left) > 1.0 || Math.Abs(clampedTop - window.Top) > 1.0)
+        {
+            window.Left = Math.Round(clampedLeft);
+            window.Top = Math.Round(clampedTop);
+            return true;
+        }
+        return false;
     }
 
     private static IntPtr DesktopLayerWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        if (msg == WM_TASKBARCREATED && WM_TASKBARCREATED != 0)
+        {
+            // explorer.exe restarted — re-attach desktop owner so widgets stay visible after Win+D
+            ReattachOwnerAndBottom(hwnd);
+            return IntPtr.Zero;
+        }
+
         if (msg == WM_WINDOWPOSCHANGING && lParam != IntPtr.Zero)
         {
             var pos = Marshal.PtrToStructure<WINDOWPOS>(lParam);
-            // Prevent the widget from popping on top of normal windows during clicks or drags.
             pos.flags |= SWP_NOZORDER;
             Marshal.StructureToPtr(pos, lParam, false);
         }

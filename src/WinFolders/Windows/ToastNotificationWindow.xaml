@@ -1,0 +1,27 @@
+<Window x:Class="WinFolders.Windows.ToastNotificationWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Topmost="True"
+        IsHitTestVisible="False"
+        SizeToContent="WidthAndHeight"
+        Opacity="0"
+        FontFamily="Segoe UI">
+    <Border Margin="4"
+            CornerRadius="16"
+            Background="#E814161D"
+            BorderBrush="#38FFFFFF"
+            BorderThickness="1"
+            Padding="14,8">
+        <TextBlock x:Name="ToastText"
+                   FontSize="12.5"
+                   Foreground="#F1F5F9"
+                   MaxWidth="360"
+                   TextWrapping="Wrap"/>
+    </Border>
+</Window>

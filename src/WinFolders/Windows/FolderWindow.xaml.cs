@@ -6,7 +6,6 @@ using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using WinFolders.Models;
 using WinFolders.Native;
-using WinFolders.Services;
 using Color = System.Windows.Media.Color;
 using Cursors = System.Windows.Input.Cursors;
 using DragEventArgs = System.Windows.DragEventArgs;
@@ -21,9 +20,10 @@ public partial class FolderWindow : Window
     private readonly App _app;
     private ExpandedFolderWindow? _expandedWindow;
     private LiveBackdropCapturer? _capturer;
-    private DispatcherTimer? _glassTimer;
+    private GridSnapPreviewWindow? _snapGhost;
     private bool _hasCapturedGlassFrame;
     private bool _isLiquidGlassPaused;
+    private bool _isDragging;
     private bool _isApplyingLayout;
     private bool _layoutQueued;
     private string? _lastMenuThemeHex;
@@ -42,6 +42,7 @@ public partial class FolderWindow : Window
 
         SourceInitialized += OnSourceInitialized;
         Loaded += (_, _) => ApplyVisualsAndLayout();
+        LocationChanged += OnLocationChanged;
         Closed += (_, _) => StopLiquidGlass();
 
         BuildContextMenu();
@@ -71,6 +72,17 @@ public partial class FolderWindow : Window
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
         DesktopWindowHelper.AttachToDesktopLayer(this);
+    }
+
+    private void OnLocationChanged(object? sender, EventArgs e)
+    {
+        if (_isDragging && _app.Config.SnapToWindowsGrid && _snapGhost != null && IsLoaded)
+        {
+            var dpi = VisualTreeHelper.GetDpi(this);
+            var metrics = DesktopGridHelper.GetMetricsForPoint(Left + Width / 2.0, Top + Height / 2.0, dpi);
+            var (snappedLeft, snappedTop) = DesktopGridHelper.SnapPositionToGrid(Left, Top, Width, Height, metrics);
+            _snapGhost.UpdateTarget(snappedLeft, snappedTop, Width, Height, Folder.CornerRadius);
+        }
     }
 
     private void BuildContextMenu()
@@ -111,12 +123,12 @@ public partial class FolderWindow : Window
         var deleteItem = new MenuItem { Header = "Удалить папку" };
         deleteItem.Click += (_, _) =>
         {
-            var result = System.Windows.MessageBox.Show(
-                $"Удалить папку «{Folder.Name}» с рабочего стола?",
-                "WinFolders",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question);
-            if (result == MessageBoxResult.Yes)
+            if (ThemedDialog.Confirm(
+                "Удалить папку?",
+                $"Папка «{Folder.Name}» будет убрана с рабочего стола. Сами установленные приложения останутся на ПК.",
+                "Удалить",
+                "Отмена",
+                danger: true))
             {
                 _app.DeleteFolder(this);
             }
@@ -142,6 +154,17 @@ public partial class FolderWindow : Window
 
         ThemeMenuHelper.ApplyFolderTheme(menu, Folder);
         RootBorder.ContextMenu = menu;
+    }
+
+    public void EnsureOnVisibleMonitor()
+    {
+        if (DesktopWindowHelper.EnsureInsideVisibleScreen(this))
+        {
+            Folder.Left = Math.Round(Left);
+            Folder.Top = Math.Round(Top);
+            _app.SaveConfig();
+            CaptureLiquidGlassFrame();
+        }
     }
 
     public void ApplyVisualsAndLayout()
@@ -172,10 +195,8 @@ public partial class FolderWindow : Window
             double effectiveRadius = Math.Clamp(Folder.CornerRadius, 0, maxRadius);
 
             var baseColor = Folder.ParseBackgroundColor();
-            // BackgroundOpacity: 1.0 = solid (0% transparency), 0.0 = fully transparent (100% transparency)
             double opacity = Math.Clamp(Folder.BackgroundOpacity, 0.0, 1.0);
             byte bgAlpha = (byte)Math.Round(opacity * 255);
-            // Keep alpha >= 1 so WPF still receives mouse hits/right-clicks even at 100% transparency
             byte effectiveAlpha = Math.Max((byte)1, bgAlpha);
 
             RootBorder.CornerRadius = new CornerRadius(effectiveRadius);
@@ -186,8 +207,6 @@ public partial class FolderWindow : Window
 
             if (Folder.LiquidGlassEnabled && _hasCapturedGlassFrame)
             {
-                // HLSL shader renders the refracted glass, tint, and specular rim;
-                // RootBorder stays invisible (alpha=1) solely to receive hit-testing & drag events.
                 var hitOnly = new SolidColorBrush(Color.FromArgb(1, baseColor.R, baseColor.G, baseColor.B));
                 hitOnly.Freeze();
                 RootBorder.Background = hitOnly;
@@ -199,10 +218,10 @@ public partial class FolderWindow : Window
                 bgBrush.Freeze();
                 RootBorder.Background = bgBrush;
 
-                byte borderAlpha = Folder.BlurEnabled
+                byte borderAlpha = Folder.ShowRimAndBorder
                     ? (byte)Math.Round((isLight ? 140 : 52) * Math.Max(0.14, opacity))
                     : (byte)0;
-                RootBorder.BorderThickness = new Thickness(Folder.BlurEnabled ? 1 : 0);
+                RootBorder.BorderThickness = new Thickness(Folder.ShowRimAndBorder ? 1 : 0);
                 var borderBrush = new SolidColorBrush(Color.FromArgb(borderAlpha, 255, 255, 255));
                 borderBrush.Freeze();
                 RootBorder.BorderBrush = borderBrush;
@@ -246,7 +265,6 @@ public partial class FolderWindow : Window
             return;
         }
 
-        // Update GPU HLSL shader uniforms immediately
         GlassShader.Dimensions = new System.Windows.Media.Media3D.Point4D(width, height, cornerRadius, 0);
         GlassShader.TintColor = new System.Windows.Media.Media3D.Point4D(
             baseColor.R / 255.0,
@@ -254,8 +272,7 @@ public partial class FolderWindow : Window
             baseColor.B / 255.0,
             opacity);
 
-        double rimStrength = Folder.BlurEnabled ? (isLight ? 0.62 : 0.85) : 0.25;
-        // (RefractionPx, BlurRadiusPx, ChromaticDispersionPx, RimStrength)
+        double rimStrength = Folder.ShowRimAndBorder ? (isLight ? 0.62 : 0.85) : 0.25;
         GlassShader.OpticalParams = new System.Windows.Media.Media3D.Point4D(24.0, 2.4, 3.0, rimStrength);
 
         if (!IsLoaded) return;
@@ -263,37 +280,9 @@ public partial class FolderWindow : Window
         LiveBackdropCapturer.SetExcludeFromCapture(this, true);
         _capturer ??= new LiveBackdropCapturer();
 
-        if (_glassTimer == null)
+        if (!_hasCapturedGlassFrame && !_isLiquidGlassPaused)
         {
-            _glassTimer = new DispatcherTimer(DispatcherPriority.Render)
-            {
-                Interval = GetLiquidGlassInterval()
-            };
-            _glassTimer.Tick += OnLiquidGlassTick;
-            if (!_isLiquidGlassPaused)
-            {
-                _glassTimer.Start();
-                // Capture initial frame immediately on next render pass
-                Dispatcher.BeginInvoke(CaptureLiquidGlassFrame, DispatcherPriority.Render);
-            }
-        }
-        else
-        {
-            _glassTimer.Interval = GetLiquidGlassInterval();
-        }
-    }
-
-    private TimeSpan GetLiquidGlassInterval()
-    {
-        int fps = Math.Clamp(_app.Config.LiquidGlassFps, 5, 60);
-        return TimeSpan.FromMilliseconds(1000.0 / fps);
-    }
-
-    public void UpdateLiquidGlassFps()
-    {
-        if (_glassTimer != null)
-        {
-            _glassTimer.Interval = GetLiquidGlassInterval();
+            Dispatcher.BeginInvoke(CaptureLiquidGlassFrame, DispatcherPriority.Render);
         }
     }
 
@@ -302,27 +291,22 @@ public partial class FolderWindow : Window
         if (_isLiquidGlassPaused == paused) return;
         _isLiquidGlassPaused = paused;
 
-        if (_glassTimer == null) return;
-
-        if (paused)
+        if (!paused && Folder.LiquidGlassEnabled && IsLoaded)
         {
-            _glassTimer.Stop();
-        }
-        else if (Folder.LiquidGlassEnabled && IsLoaded)
-        {
-            _glassTimer.Interval = GetLiquidGlassInterval();
-            _glassTimer.Start();
             CaptureLiquidGlassFrame();
         }
     }
 
-    private void OnLiquidGlassTick(object? sender, EventArgs e)
+    /// <summary>
+    /// Called by App's single shared Liquid Glass timer across all folders.
+    /// </summary>
+    public void OnSharedLiquidGlassTick()
     {
-        if (_isLiquidGlassPaused) return;
+        if (_isLiquidGlassPaused || !Folder.LiquidGlassEnabled) return;
         CaptureLiquidGlassFrame();
     }
 
-    private void CaptureLiquidGlassFrame()
+    public void CaptureLiquidGlassFrame()
     {
         if (!Folder.LiquidGlassEnabled || _capturer == null || !IsVisible) return;
 
@@ -348,13 +332,6 @@ public partial class FolderWindow : Window
 
     private void StopLiquidGlass()
     {
-        if (_glassTimer != null)
-        {
-            _glassTimer.Stop();
-            _glassTimer.Tick -= OnLiquidGlassTick;
-            _glassTimer = null;
-        }
-
         _capturer?.Dispose();
         _capturer = null;
         _hasCapturedGlassFrame = false;
@@ -373,8 +350,6 @@ public partial class FolderWindow : Window
 
         ItemsGrid.Margin = new Thickness(Folder.Padding);
 
-        // Only recreate row/column definitions when counts actually change,
-        // and never clear children before verifying we can safely update definitions.
         if (ItemsGrid.ColumnDefinitions.Count != cols || ItemsGrid.RowDefinitions.Count != rows)
         {
             if (ItemsGrid.RowDefinitions.IsReadOnly || ItemsGrid.ColumnDefinitions.IsReadOnly)
@@ -536,7 +511,6 @@ public partial class FolderWindow : Window
             Child = img
         };
 
-        // Static non-scaled hit-test wrapper prevents MouseEnter/MouseLeave oscillation during scale animation
         var hitWrapper = new Border
         {
             Width = tileSide,
@@ -552,6 +526,17 @@ public partial class FolderWindow : Window
         var tileMenu = new ContextMenu();
         var runMi = new MenuItem { Header = $"Запустить «{item.Name}»" };
         runMi.Click += (_, _) => AppLauncher.Launch(item.TargetPath, item.Arguments);
+        var editMi = new MenuItem { Header = "Изменить ярлык..." };
+        editMi.Click += (_, _) =>
+        {
+            var dlg = new EditItemWindow(item);
+            dlg.ShowDialog();
+            if (dlg.Saved)
+            {
+                _app.SaveConfig();
+                ApplyVisualsAndLayout();
+            }
+        };
         var expandMi = new MenuItem { Header = "Развернуть папку" };
         expandMi.Click += (_, _) => OpenExpanded();
         var removeMi = new MenuItem { Header = "Убрать из папки" };
@@ -567,6 +552,7 @@ public partial class FolderWindow : Window
         newFolderMi.Click += (_, _) => _app.CreateNewFolderNear(this);
 
         tileMenu.Items.Add(runMi);
+        tileMenu.Items.Add(editMi);
         tileMenu.Items.Add(expandMi);
         tileMenu.Items.Add(new Separator());
         tileMenu.Items.Add(removeMi);
@@ -669,7 +655,6 @@ public partial class FolderWindow : Window
             Child = subGrid
         };
 
-        // Static non-scaled hit-test wrapper eliminates hover flicker completely
         var hitWrapper = new Border
         {
             Width = tileSide,
@@ -797,26 +782,42 @@ public partial class FolderWindow : Window
         }
     }
 
-    public void AddPaths(IEnumerable<string> paths)
+    public int AddPaths(IEnumerable<string> paths)
     {
-        bool changed = false;
+        int added = 0;
+        int duplicates = 0;
+
         foreach (string rawPath in paths)
         {
             if (string.IsNullOrWhiteSpace(rawPath)) continue;
             string normalized = AppLauncher.NormalizeTargetPath(rawPath);
+
+            // Prevent exact duplicate shortcuts inside the same folder
+            if (Folder.Items.Any(x => string.Equals(x.TargetPath, normalized, StringComparison.OrdinalIgnoreCase)))
+            {
+                duplicates++;
+                continue;
+            }
+
             Folder.Items.Add(new ShortcutItem
             {
                 Name = AppLauncher.GetFriendlyName(normalized),
                 TargetPath = normalized
             });
-            changed = true;
+            added++;
         }
 
-        if (changed)
+        if (added > 0)
         {
             _app.SaveConfig();
             ApplyVisualsAndLayout();
         }
+        else if (duplicates > 0)
+        {
+            ToastNotificationWindow.ShowToast("Это приложение уже есть в папке");
+        }
+
+        return added;
     }
 
     private void Window_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -860,16 +861,30 @@ public partial class FolderWindow : Window
 
     private void BeginSafeDrag()
     {
+        _isDragging = true;
+        if (_app.Config.SnapToWindowsGrid)
+        {
+            _snapGhost = new GridSnapPreviewWindow();
+            var dpi = VisualTreeHelper.GetDpi(this);
+            var metrics = DesktopGridHelper.GetMetricsForPoint(Left + Width / 2.0, Top + Height / 2.0, dpi);
+            var (sl, st) = DesktopGridHelper.SnapPositionToGrid(Left, Top, Width, Height, metrics);
+            _snapGhost.UpdateTarget(sl, st, Width, Height, Folder.CornerRadius);
+        }
+
         try
         {
             DragMove();
         }
-        catch
-        {
-            // Ignore if mouse button already released
-        }
+        catch { }
         finally
         {
+            _isDragging = false;
+            if (_snapGhost != null)
+            {
+                try { _snapGhost.Close(); } catch { }
+                _snapGhost = null;
+            }
+
             if (_app.Config.SnapToWindowsGrid)
             {
                 var dpi = VisualTreeHelper.GetDpi(this);
@@ -893,6 +908,11 @@ public partial class FolderWindow : Window
             e.Effects = System.Windows.DragDropEffects.Copy;
             DropOverlay.Visibility = Visibility.Visible;
         }
+        else if (e.Data.GetDataPresent(ExpandedFolderWindow.DragItemFormat))
+        {
+            e.Effects = System.Windows.DragDropEffects.Move;
+            DropOverlay.Visibility = Visibility.Visible;
+        }
         else
         {
             e.Effects = System.Windows.DragDropEffects.None;
@@ -913,6 +933,15 @@ public partial class FolderWindow : Window
             if (e.Data.GetData(System.Windows.DataFormats.FileDrop) is string[] files && files.Length > 0)
             {
                 AddPaths(files);
+            }
+        }
+        else if (e.Data.GetDataPresent(ExpandedFolderWindow.DragItemFormat) &&
+                 e.Data.GetData(ExpandedFolderWindow.DragItemFormat) is string payload)
+        {
+            var parts = payload.Split('|');
+            if (parts.Length == 2 && parts[0] != Folder.Id)
+            {
+                _app.MoveItemBetweenFolders(parts[0], parts[1], this);
             }
         }
         e.Handled = true;

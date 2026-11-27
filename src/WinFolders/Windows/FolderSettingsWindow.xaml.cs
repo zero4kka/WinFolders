@@ -122,7 +122,7 @@ public partial class FolderSettingsWindow : Window
         [
             NewFolderBtn, CloseBtn, Preset2Btn, Preset3Btn, Preset4Btn,
             ColMinusBtn, ColPlusBtn, RowMinusBtn, RowPlusBtn,
-            AddFileBtn, AddDirBtn, UpBtn, DownBtn, RemoveBtn
+            AddFileBtn, AddDirBtn, EditItemBtn, UpBtn, DownBtn, RemoveBtn
         ];
         foreach (var b in buttons) StyleMinimalButton(b, isLight, accent: b == NewFolderBtn);
     }
@@ -231,7 +231,7 @@ public partial class FolderSettingsWindow : Window
         FpsSlider.Value = Math.Clamp(_app.Config.LiquidGlassFps, 5, 60);
         PauseFullscreenCheck.IsChecked = _app.Config.PauseLiquidGlassInFullscreen;
         LiquidGlassOptionsPanel.Visibility = _folder.LiquidGlassEnabled ? Visibility.Visible : Visibility.Collapsed;
-        BlurCheck.IsChecked = _folder.BlurEnabled;
+        BlurCheck.IsChecked = _folder.ShowRimAndBorder;
         TileBgCheck.IsChecked = _folder.ShowTileBackground;
 
         // Transparency (0% = solid opaque, 100% = fully see-through)
@@ -264,7 +264,7 @@ public partial class FolderSettingsWindow : Window
         _folder.BackgroundOpacity = Math.Clamp(1.0 - (TransparencySlider.Value / 100.0), 0.0, 1.0);
         _folder.LiquidGlassEnabled = LiquidGlassCheck.IsChecked == true;
         LiquidGlassOptionsPanel.Visibility = _folder.LiquidGlassEnabled ? Visibility.Visible : Visibility.Collapsed;
-        _folder.BlurEnabled = BlurCheck.IsChecked == true;
+        _folder.ShowRimAndBorder = BlurCheck.IsChecked == true;
         _folder.ShowTileBackground = TileBgCheck.IsChecked == true;
 
         UpdateLabels();
@@ -385,6 +385,25 @@ public partial class FolderSettingsWindow : Window
         {
             _folderWindow.AddPaths([dlg.SelectedPath]);
             RefreshItemsList(_folder.Items.Count - 1);
+        }
+    }
+
+    private void EditItem_Click(object sender, RoutedEventArgs e) => EditSelectedItem();
+
+    private void ItemsListBox_MouseDoubleClick(object sender, MouseButtonEventArgs e) => EditSelectedItem();
+
+    private void EditSelectedItem()
+    {
+        int idx = ItemsListBox.SelectedIndex;
+        if (idx < 0 || idx >= _folder.Items.Count) return;
+
+        var dlg = new EditItemWindow(_folder.Items[idx]);
+        dlg.ShowDialog();
+        if (dlg.Saved)
+        {
+            _app.SaveConfig();
+            _folderWindow.ApplyVisualsAndLayout();
+            RefreshItemsList(idx);
         }
     }
 

@@ -16,6 +16,8 @@ namespace WinFolders.Windows;
 
 public partial class ExpandedFolderWindow : Window
 {
+    public const string DragItemFormat = "WinFolders.ShortcutTransfer";
+
     private readonly FolderWindow _ownerFolderWindow;
     private readonly FolderModel _folder;
     private readonly App _app;
@@ -72,7 +74,6 @@ public partial class ExpandedFolderWindow : Window
         Left = Math.Clamp(targetLeft, workLeft + 12, Math.Max(workLeft + 12, workRight - Width - 12));
         Top = Math.Clamp(targetTop, workTop + 12, Math.Max(workTop + 12, workBottom - Height - 12));
 
-        // Vector from expanded popup center back to the collapsed folder center for natural morph glide
         double popupCenterX = Left + Width / 2.0;
         double popupCenterY = Top + Height / 2.0;
         _originOffsetX = Math.Clamp((centerX - popupCenterX) * 0.45, -120, 120);
@@ -81,25 +82,39 @@ public partial class ExpandedFolderWindow : Window
 
     private void CaptureBackdropBeforeShow()
     {
-        if (!_folder.BlurEnabled)
+        var dpi = VisualTreeHelper.GetDpi(_ownerFolderWindow);
+
+        if (_folder.LiquidGlassEnabled)
+        {
+            // Capture exact screen region for true GPU HLSL Liquid Glass in expanded view too
+            BackdropCanvas.Visibility = Visibility.Collapsed;
+            var live = DesktopBackdropService.CaptureLiveBackdrop(Left + 2, Top + 2, Math.Max(1, Width - 4), Math.Max(1, Height - 4), dpi, marginDip: 0);
+            if (live != null)
+            {
+                LiquidGlassBackdrop.Source = live;
+                LiquidGlassBackdrop.Visibility = Visibility.Visible;
+                return;
+            }
+        }
+
+        LiquidGlassBackdrop.Visibility = Visibility.Collapsed;
+        if (!_folder.ShowRimAndBorder)
         {
             BackdropCanvas.Visibility = Visibility.Collapsed;
             return;
         }
 
         BackdropCanvas.Visibility = Visibility.Visible;
-        var dpi = VisualTreeHelper.GetDpi(_ownerFolderWindow);
         Canvas.SetLeft(BackdropImage, -DesktopBackdropService.BlurEdgeMarginDip);
         Canvas.SetTop(BackdropImage, -DesktopBackdropService.BlurEdgeMarginDip);
 
-        // Capture live screen right underneath before this popup appears
-        var live = DesktopBackdropService.CaptureLiveBackdrop(Left, Top, Width, Height, dpi);
-        if (live != null)
+        var blurredSrc = DesktopBackdropService.CaptureLiveBackdrop(Left, Top, Width, Height, dpi);
+        if (blurredSrc != null)
         {
             BackdropImage.Width = Width + DesktopBackdropService.BlurEdgeMarginDip * 2;
             BackdropImage.Height = Height + DesktopBackdropService.BlurEdgeMarginDip * 2;
             BackdropImage.Stretch = Stretch.Fill;
-            BackdropImage.Source = live;
+            BackdropImage.Source = blurredSrc;
         }
     }
 
@@ -107,7 +122,6 @@ public partial class ExpandedFolderWindow : Window
     {
         UpdateClip();
 
-        // Cache the entire visual tree into a single GPU surface during the open morph for silky 120 FPS
         ClipHost.CacheMode = new BitmapCache { EnableClearType = true, RenderAtScale = 1.0 };
 
         var morphEase = new QuinticEase { EasingMode = EasingMode.EaseOut };
@@ -146,8 +160,15 @@ public partial class ExpandedFolderWindow : Window
         if (w <= 0 || h <= 0) return;
 
         double r = Math.Clamp(_folder.CornerRadius, 0, Math.Min(w, h) / 2.0);
-        // Clip only the blurred backdrop canvas so RootBorder's smooth 1px rounded border is never sliced off
-        BackdropCanvas.Clip = new RectangleGeometry(new Rect(0.5, 0.5, Math.Max(0, w - 1), Math.Max(0, h - 1)), r, r);
+        if (BackdropCanvas.Visibility == Visibility.Visible)
+        {
+            BackdropCanvas.Clip = new RectangleGeometry(new Rect(0.5, 0.5, Math.Max(0, w - 1), Math.Max(0, h - 1)), r, r);
+        }
+
+        if (LiquidGlassBackdrop.Visibility == Visibility.Visible)
+        {
+            ExpandedGlassShader.Dimensions = new System.Windows.Media.Media3D.Point4D(w, h, r, 0);
+        }
     }
 
     public void ApplyStyleAndRender()
@@ -157,17 +178,37 @@ public partial class ExpandedFolderWindow : Window
 
         double expandedOpacity = Math.Clamp(_folder.BackgroundOpacity + 0.30, 0.48, 0.92);
         byte alpha = (byte)Math.Round(expandedOpacity * 255);
-
         double r = Math.Clamp(_folder.CornerRadius, 0, 40);
+
         RootBorder.CornerRadius = new CornerRadius(r);
-        RootBorder.Background = new SolidColorBrush(Color.FromArgb(alpha, baseColor.R, baseColor.G, baseColor.B));
-        RootBorder.BorderBrush = new SolidColorBrush(isLight
-            ? Color.FromArgb(160, 255, 255, 255)
-            : Color.FromArgb(56, 255, 255, 255));
+
+        if (_folder.LiquidGlassEnabled && LiquidGlassBackdrop.Visibility == Visibility.Visible)
+        {
+            ExpandedGlassShader.Dimensions = new System.Windows.Media.Media3D.Point4D(Math.Max(1, Width - 4), Math.Max(1, Height - 4), r, 0);
+            ExpandedGlassShader.TintColor = new System.Windows.Media.Media3D.Point4D(
+                baseColor.R / 255.0,
+                baseColor.G / 255.0,
+                baseColor.B / 255.0,
+                Math.Clamp(_folder.BackgroundOpacity + 0.16, 0.22, 0.85));
+            double rimStrength = _folder.ShowRimAndBorder ? (isLight ? 0.58 : 0.82) : 0.22;
+            ExpandedGlassShader.OpticalParams = new System.Windows.Media.Media3D.Point4D(20.0, 2.8, 2.6, rimStrength);
+
+            RootBorder.Background = System.Windows.Media.Brushes.Transparent;
+            RootBorder.BorderThickness = new Thickness(0);
+        }
+        else
+        {
+            RootBorder.Background = new SolidColorBrush(Color.FromArgb(alpha, baseColor.R, baseColor.G, baseColor.B));
+            RootBorder.BorderThickness = new Thickness(1);
+            RootBorder.BorderBrush = new SolidColorBrush(isLight
+                ? Color.FromArgb(160, 255, 255, 255)
+                : Color.FromArgb(56, 255, 255, 255));
+        }
 
         var textBrush = new SolidColorBrush(isLight
             ? Color.FromArgb(235, 15, 23, 42)
             : Color.FromArgb(240, 255, 255, 255));
+        textBrush.Freeze();
 
         FolderTitleText.Text = _folder.Name;
         FolderTitleText.Foreground = textBrush;
@@ -201,7 +242,6 @@ public partial class ExpandedFolderWindow : Window
 
     private static void StyleHeaderButton(System.Windows.Controls.Button btn, bool isLight)
     {
-        // Lighter, airier minimalist button chrome: ultra-subtle resting state, clean soft pill on hover
         var bg = new SolidColorBrush(isLight ? Color.FromArgb(12, 15, 23, 42) : Color.FromArgb(14, 255, 255, 255));
         var hoverBg = new SolidColorBrush(isLight ? Color.FromArgb(30, 15, 23, 42) : Color.FromArgb(36, 255, 255, 255));
         var fg = new SolidColorBrush(isLight ? Color.FromArgb(195, 15, 23, 42) : Color.FromArgb(205, 255, 255, 255));
@@ -236,13 +276,17 @@ public partial class ExpandedFolderWindow : Window
     {
         var normalBg = System.Windows.Media.Brushes.Transparent;
         var hoverBg = new SolidColorBrush(isLight ? Color.FromArgb(26, 0, 0, 0) : Color.FromArgb(32, 255, 255, 255));
+        var dropHighlightBg = new SolidColorBrush(Color.FromArgb(72, 59, 130, 246));
+        hoverBg.Freeze();
+        dropHighlightBg.Freeze();
 
         var img = new Image
         {
             Source = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 128),
             Width = 46,
             Height = 46,
-            Stretch = Stretch.Uniform
+            Stretch = Stretch.Uniform,
+            IsHitTestVisible = false
         };
         RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
 
@@ -251,6 +295,7 @@ public partial class ExpandedFolderWindow : Window
             Width = 60,
             Height = 60,
             CornerRadius = new CornerRadius(16),
+            IsHitTestVisible = false,
             Background = _folder.ShowTileBackground
                 ? new SolidColorBrush(isLight ? Color.FromArgb(30, 0, 0, 0) : Color.FromArgb(32, 255, 255, 255))
                 : System.Windows.Media.Brushes.Transparent,
@@ -269,14 +314,16 @@ public partial class ExpandedFolderWindow : Window
             Margin = new Thickness(2, 6, 2, 0),
             TextAlignment = TextAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            MaxWidth = TileWidth - 10
+            MaxWidth = TileWidth - 10,
+            IsHitTestVisible = false
         };
 
         var stack = new StackPanel
         {
             Orientation = Orientation.Vertical,
             HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
         };
         stack.Children.Add(iconContainer);
         stack.Children.Add(label);
@@ -298,7 +345,8 @@ public partial class ExpandedFolderWindow : Window
             Height = TileHeight,
             Background = System.Windows.Media.Brushes.Transparent,
             Cursor = Cursors.Hand,
-            ToolTip = $"{item.Name}\n{item.TargetPath}",
+            AllowDrop = true,
+            ToolTip = $"{item.Name}\n(перетащите для сортировки или в другую папку)",
             Child = visualTile
         };
 
@@ -308,6 +356,28 @@ public partial class ExpandedFolderWindow : Window
         {
             AppLauncher.Launch(item.TargetPath, item.Arguments);
             SafeClose();
+        };
+
+        var editMi = new MenuItem { Header = "Изменить..." };
+        editMi.Click += (_, _) =>
+        {
+            _suppressDeactivateClose = true;
+            try
+            {
+                var dlg = new EditItemWindow(item);
+                dlg.ShowDialog();
+                if (dlg.Saved)
+                {
+                    _app.SaveConfig();
+                    _ownerFolderWindow.ApplyVisualsAndLayout();
+                    ApplyStyleAndRender();
+                }
+                Activate();
+            }
+            finally
+            {
+                _suppressDeactivateClose = false;
+            }
         };
 
         var promoteMi = new MenuItem { Header = "Переместить в начало (большая иконка)" };
@@ -330,11 +400,17 @@ public partial class ExpandedFolderWindow : Window
         };
 
         menu.Items.Add(runMi);
+        menu.Items.Add(editMi);
         menu.Items.Add(promoteMi);
         menu.Items.Add(new Separator());
         menu.Items.Add(removeMi);
         ThemeMenuHelper.ApplyFolderTheme(menu, _folder);
         tile.ContextMenu = menu;
+
+        // Drag-to-reorder within this folder OR drag to another FolderWindow on desktop
+        System.Windows.Point dragStart = default;
+        bool mousePressed = false;
+        bool dragged = false;
 
         tile.MouseEnter += (_, _) =>
         {
@@ -348,11 +424,81 @@ public partial class ExpandedFolderWindow : Window
             scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(110)));
             scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(110)));
         };
+        tile.MouseLeftButtonDown += (_, e) =>
+        {
+            mousePressed = true;
+            dragged = false;
+            dragStart = e.GetPosition(tile);
+            e.Handled = true;
+        };
+        tile.MouseMove += (_, e) =>
+        {
+            if (!mousePressed || e.LeftButton != MouseButtonState.Pressed) return;
+            var pos = e.GetPosition(tile);
+            if (Math.Abs(pos.X - dragStart.X) >= 6 || Math.Abs(pos.Y - dragStart.Y) >= 6)
+            {
+                mousePressed = false;
+                dragged = true;
+                _suppressDeactivateClose = true;
+                try
+                {
+                    var data = new System.Windows.DataObject(DragItemFormat, $"{_folder.Id}|{item.Id}");
+                    DragDrop.DoDragDrop(tile, data, System.Windows.DragDropEffects.Move);
+                    // Refresh in case item was moved to another folder
+                    ApplyStyleAndRender();
+                }
+                finally
+                {
+                    _suppressDeactivateClose = false;
+                }
+            }
+        };
         tile.MouseLeftButtonUp += (_, e) =>
         {
+            bool shouldLaunch = mousePressed && !dragged;
+            mousePressed = false;
+            dragged = false;
             e.Handled = true;
-            AppLauncher.Launch(item.TargetPath, item.Arguments);
-            SafeClose();
+            if (shouldLaunch)
+            {
+                AppLauncher.Launch(item.TargetPath, item.Arguments);
+                SafeClose();
+            }
+        };
+
+        // Drop target on tile for reordering
+        tile.DragOver += (_, e) =>
+        {
+            if (e.Data.GetDataPresent(DragItemFormat))
+            {
+                e.Effects = System.Windows.DragDropEffects.Move;
+                visualTile.Background = dropHighlightBg;
+                e.Handled = true;
+            }
+        };
+        tile.DragLeave += (_, _) => visualTile.Background = normalBg;
+        tile.Drop += (_, e) =>
+        {
+            visualTile.Background = normalBg;
+            if (e.Data.GetDataPresent(DragItemFormat) &&
+                e.Data.GetData(DragItemFormat) is string payload)
+            {
+                var parts = payload.Split('|');
+                if (parts.Length == 2 && parts[0] == _folder.Id)
+                {
+                    var draggedItem = _folder.Items.FirstOrDefault(x => x.Id == parts[1]);
+                    int targetIdx = _folder.Items.IndexOf(item);
+                    if (draggedItem != null && draggedItem != item && targetIdx >= 0)
+                    {
+                        _folder.Items.Remove(draggedItem);
+                        _folder.Items.Insert(targetIdx, draggedItem);
+                        _app.SaveConfig();
+                        _ownerFolderWindow.ApplyVisualsAndLayout();
+                        ApplyStyleAndRender();
+                    }
+                    e.Handled = true;
+                }
+            }
         };
 
         return tile;
@@ -385,25 +531,22 @@ public partial class ExpandedFolderWindow : Window
 
     private void Window_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (e.Key == Key.Escape)
-        {
-            SafeClose();
-        }
+        if (e.Key == Key.Escape) SafeClose();
     }
 
     private void Window_Deactivated(object? sender, EventArgs e)
     {
-        if (!_suppressDeactivateClose)
-        {
-            SafeClose();
-        }
+        if (!_suppressDeactivateClose) SafeClose();
     }
 
     private void Window_DragOver(object sender, DragEventArgs e)
     {
-        e.Effects = e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop)
-            ? System.Windows.DragDropEffects.Copy
-            : System.Windows.DragDropEffects.None;
+        if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop))
+            e.Effects = System.Windows.DragDropEffects.Copy;
+        else if (e.Data.GetDataPresent(DragItemFormat))
+            e.Effects = System.Windows.DragDropEffects.Move;
+        else
+            e.Effects = System.Windows.DragDropEffects.None;
         e.Handled = true;
     }
 
@@ -427,7 +570,6 @@ public partial class ExpandedFolderWindow : Window
         _closing = true;
         IsHitTestVisible = false;
 
-        // Start restoring the collapsed folder immediately in parallel with the collapse morph
         _ownerFolderWindow.AnimateExpandedState(isExpanding: false);
 
         ClipHost.CacheMode = new BitmapCache { EnableClearType = true, RenderAtScale = 1.0 };
@@ -447,10 +589,7 @@ public partial class ExpandedFolderWindow : Window
         Timeline.SetDesiredFrameRate(ty, 120);
         Timeline.SetDesiredFrameRate(op, 120);
 
-        op.Completed += (_, _) =>
-        {
-            try { Close(); } catch { }
-        };
+        op.Completed += (_, _) => { try { Close(); } catch { } };
 
         PopupScale.BeginAnimation(ScaleTransform.ScaleXProperty, sx);
         PopupScale.BeginAnimation(ScaleTransform.ScaleYProperty, sy);

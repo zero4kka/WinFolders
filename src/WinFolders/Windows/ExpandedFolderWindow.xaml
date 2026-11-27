@@ -1,6 +1,7 @@
 <Window x:Class="WinFolders.Windows.ExpandedFolderWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shaders="clr-namespace:WinFolders.Shaders"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -21,7 +22,17 @@
             </TransformGroup>
         </Grid.RenderTransform>
 
-        <!-- GPU-cached anti-aliased frosted backdrop (no per-frame blur stutter during animation) -->
+        <!-- GPU HLSL Liquid Glass layer (matches collapsed FolderWindow when LiquidGlassEnabled = true) -->
+        <Image x:Name="LiquidGlassBackdrop"
+               Stretch="Fill"
+               IsHitTestVisible="False"
+               Visibility="Collapsed">
+            <Image.Effect>
+                <shaders:LiquidGlassEffect x:Name="ExpandedGlassShader"/>
+            </Image.Effect>
+        </Image>
+
+        <!-- Standard frosted backdrop fallback when Liquid Glass is OFF -->
         <Canvas x:Name="BackdropCanvas" IsHitTestVisible="False">
             <Canvas.CacheMode>
                 <BitmapCache EnableClearType="False" RenderAtScale="1.0"/>
@@ -60,7 +71,6 @@
                                TextTrimming="CharacterEllipsis"/>
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <!-- Minimalist thin vector Plus icon -->
                         <Button x:Name="AddButton"
                                 Width="28"
                                 Height="28"
@@ -76,7 +86,6 @@
                                   StrokeEndLineCap="Round"/>
                         </Button>
 
-                        <!-- Minimalist thin vector Sliders (Settings) icon -->
                         <Button x:Name="SettingsButton"
                                 Width="28"
                                 Height="28"
@@ -94,7 +103,6 @@
                             </Canvas>
                         </Button>
 
-                        <!-- Minimalist thin vector Close (X) icon -->
                         <Button x:Name="CloseButton"
                                 Width="28"
                                 Height="28"
@@ -111,7 +119,7 @@
                     </StackPanel>
                 </Grid>
 
-                <!-- Scrollable grid of all items -->
+                <!-- Scrollable grid of all items (supports drag-and-drop reorder & cross-folder move) -->
                 <ScrollViewer Grid.Row="1"
                               VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled">

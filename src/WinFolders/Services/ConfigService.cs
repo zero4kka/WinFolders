@@ -46,6 +46,26 @@ public static class ConfigService
         return defaultConfig;
     }
 
+    public static AppConfig? LoadFromFile(string filePath)
+    {
+        string json = File.ReadAllText(filePath);
+        var cfg = JsonSerializer.Deserialize<AppConfig>(json, JsonOptions);
+        if (cfg != null && cfg.Folders.Count > 0)
+        {
+            Sanitize(cfg);
+            return cfg;
+        }
+        return null;
+    }
+
+    public static void SaveToFile(AppConfig config, string filePath)
+    {
+        string? dir = Path.GetDirectoryName(filePath);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        string json = JsonSerializer.Serialize(config, JsonOptions);
+        File.WriteAllText(filePath, json);
+    }
+
     public static void Save(AppConfig config)
     {
         Directory.CreateDirectory(ConfigDirectory);
@@ -100,7 +120,8 @@ public static class ConfigService
             CornerRadius = 28,
             BackgroundHex = "#121216",
             BackgroundOpacity = 0.30,
-            BlurEnabled = true,
+            ShowRimAndBorder = true,
+            LiquidGlassEnabled = true,
             ShowTileBackground = true,
             TileOpacity = 0.16,
             ShowFolderTitle = false,

@@ -124,6 +124,17 @@
 
                 <Border Height="1" Background="#1FFFFFFF" Margin="0,2,0,12"/>
 
+                <!-- Backup Export / Import -->
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="8"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="ExportBtn" Grid.Column="0" Content="Экспорт JSON" Height="28" FontSize="11.5" Click="Export_Click"/>
+                    <Button x:Name="ImportBtn" Grid.Column="2" Content="Импорт JSON" Height="28" FontSize="11.5" Click="Import_Click"/>
+                </Grid>
+
                 <!-- Quick actions -->
                 <Grid>
                     <Grid.ColumnDefinitions>

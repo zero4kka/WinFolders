@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
@@ -7,8 +6,9 @@ using System.Windows.Interop;
 namespace WinFolders.Native;
 
 /// <summary>
-/// Detects fullscreen games, borderless-fullscreen apps, fullscreen videos, and lock screens
-/// so Liquid Glass capture automatically pauses with 0% CPU impact.
+/// Detects fullscreen games, borderless-fullscreen apps, fullscreen videos, lock screens,
+/// AND maximized applications completely occluding the desktop folder so Liquid Glass
+/// automatically pauses with 0% CPU impact whenever the folder isn't visible.
 /// </summary>
 public static class FullscreenDetector
 {
@@ -60,6 +60,10 @@ public static class FullscreenDetector
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsZoomed(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
 
     [DllImport("user32.dll")]
@@ -76,14 +80,14 @@ public static class FullscreenDetector
     private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
 
     /// <summary>
-    /// Returns true if a fullscreen application (exclusive D3D/Vulkan, borderless fullscreen,
-    /// F11 browser/video, or lock screen) is currently active on the same monitor as the given window.
+    /// Returns true if a fullscreen app, lock screen, or maximized/occluding foreground window
+    /// covers the given desktop folder window.
     /// </summary>
     public static bool IsFullscreenActiveForWindow(Window folderWindow)
     {
         try
         {
-            // 1. Check global Windows notification state (catches Exclusive DirectX/Vulkan & Lock Screen)
+            // 1. Global Windows state (Exclusive D3D/Vulkan, Lock Screen, Presentation Mode)
             if (SHQueryUserNotificationState(out var state) == 0)
             {
                 if (state is QUERY_USER_NOTIFICATION_STATE.QUNS_RUNNING_D3D_FULL_SCREEN
@@ -94,17 +98,15 @@ public static class FullscreenDetector
                 }
             }
 
-            // 2. Check borderless fullscreen / F11 / video fullscreen on the same monitor
+            // 2. Active foreground window check on the same monitor
             IntPtr fg = GetForegroundWindow();
             if (fg == IntPtr.Zero || !IsWindowVisible(fg) || IsIconic(fg))
                 return false;
 
-            // Ignore our own WinFolders windows
             GetWindowThreadProcessId(fg, out uint fgPid);
             if (fgPid == CurrentProcessId)
                 return false;
 
-            // Ignore Windows desktop & taskbar shell classes
             var cls = new StringBuilder(64);
             GetClassName(fg, cls, cls.Capacity);
             string className = cls.ToString();
@@ -127,7 +129,11 @@ public static class FullscreenDetector
             if (!GetMonitorInfo(fgMonitor, ref mi))
                 return false;
 
-            // Fullscreen if foreground window covers the entire monitor bounds (within 2px tolerance)
+            // Maximized window on the same monitor completely covers the desktop layer
+            if (IsZoomed(fg))
+                return true;
+
+            // Borderless fullscreen or F11 covering entire monitor
             const int tol = 2;
             bool coversMonitor =
                 winRect.Left <= mi.rcMonitor.Left + tol &&
@@ -135,7 +141,22 @@ public static class FullscreenDetector
                 winRect.Right >= mi.rcMonitor.Right - tol &&
                 winRect.Bottom >= mi.rcMonitor.Bottom - tol;
 
-            return coversMonitor;
+            if (coversMonitor)
+                return true;
+
+            // Even non-maximized window that completely covers this specific folder rect
+            if (folderHwnd != IntPtr.Zero && GetWindowRect(folderHwnd, out RECT folderRect))
+            {
+                bool fullyCoversFolder =
+                    winRect.Left <= folderRect.Left &&
+                    winRect.Top <= folderRect.Top &&
+                    winRect.Right >= folderRect.Right &&
+                    winRect.Bottom >= folderRect.Bottom;
+                if (fullyCoversFolder)
+                    return true;
+            }
+
+            return false;
         }
         catch
         {

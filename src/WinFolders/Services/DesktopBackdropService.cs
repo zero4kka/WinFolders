@@ -19,11 +19,11 @@ public static class DesktopBackdropService
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DeleteObject(IntPtr hObject);
 
-    public static ImageSource? CaptureLiveBackdrop(double leftDip, double topDip, double widthDip, double heightDip, DpiScale dpi)
+    public static ImageSource? CaptureLiveBackdrop(double leftDip, double topDip, double widthDip, double heightDip, DpiScale dpi, int marginDip = BlurEdgeMarginDip)
     {
         try
         {
-            int marginPx = (int)Math.Round(BlurEdgeMarginDip * dpi.DpiScaleX);
+            int marginPx = (int)Math.Round(marginDip * dpi.DpiScaleX);
             int x = (int)Math.Round(leftDip * dpi.DpiScaleX) - marginPx;
             int y = (int)Math.Round(topDip * dpi.DpiScaleY) - marginPx;
             int w = Math.Max(1, (int)Math.Round(widthDip * dpi.DpiScaleX) + marginPx * 2);

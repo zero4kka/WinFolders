@@ -1,0 +1,59 @@
+<Window x:Class="WinFolders.Windows.ThemedDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Topmost="True"
+        SizeToContent="Height"
+        Width="352"
+        WindowStartupLocation="CenterScreen"
+        Opacity="0"
+        FontFamily="Segoe UI"
+        KeyDown="Window_KeyDown">
+    <Border Margin="2"
+            CornerRadius="20"
+            Background="#F214161D"
+            BorderBrush="#36FFFFFF"
+            BorderThickness="1"
+            RenderTransformOrigin="0.5,0.5">
+        <Border.RenderTransform>
+            <ScaleTransform x:Name="CardScale" ScaleX="0.92" ScaleY="0.92"/>
+        </Border.RenderTransform>
+
+        <StackPanel Margin="20,18,20,18">
+            <TextBlock x:Name="TitleText"
+                       Text="WinFolders"
+                       FontSize="15"
+                       FontWeight="SemiBold"
+                       Foreground="#F8FAFC"
+                       Margin="0,0,0,8"/>
+
+            <TextBlock x:Name="MessageText"
+                       FontSize="12.5"
+                       Foreground="#CBD5E1"
+                       TextWrapping="Wrap"
+                       Margin="0,0,0,18"/>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="SecondaryBtn"
+                        Content="Отмена"
+                        Height="30"
+                        Padding="14,0"
+                        Margin="0,0,8,0"
+                        FontSize="12"
+                        Visibility="Collapsed"
+                        Click="SecondaryBtn_Click"/>
+                <Button x:Name="PrimaryBtn"
+                        Content="OK"
+                        Height="30"
+                        Padding="16,0"
+                        FontSize="12"
+                        FontWeight="Medium"
+                        Click="PrimaryBtn_Click"/>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>
