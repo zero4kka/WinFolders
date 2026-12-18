@@ -99,8 +99,18 @@ public partial class FolderWindow : Window
 
     public void RefreshLocalization()
     {
+        DropOverlayText.Text = LocalizationService.T("+ Добавить в папку", "+ Add to folder");
         BuildContextMenu();
         ApplyVisualsAndLayout();
+    }
+
+    private void Window_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && _app.IsOverlayMode)
+        {
+            _app.SetOverlayMode(false);
+            e.Handled = true;
+        }
     }
 
     private void BuildContextMenu()
@@ -292,8 +302,12 @@ public partial class FolderWindow : Window
             baseColor.B / 255.0,
             opacity);
 
-        double rimStrength = Folder.ShowRimAndBorder ? (isLight ? 0.62 : 0.85) : 0.25;
-        GlassShader.OpticalParams = new System.Windows.Media.Media3D.Point4D(20.0, 3.0, 2.2, rimStrength);
+        double refraction = Math.Clamp(Folder.LiquidGlassRefraction, 0.0, 45.0);
+        double blur = Math.Clamp(Folder.LiquidGlassBlur, 0.5, 8.0);
+        double dispersion = refraction * 0.11;
+        double baseRim = Math.Clamp(Folder.LiquidGlassRim, 0.0, 1.5);
+        double rimStrength = Folder.ShowRimAndBorder ? (isLight ? baseRim * 0.72 : baseRim) : baseRim * 0.28;
+        GlassShader.OpticalParams = new System.Windows.Media.Media3D.Point4D(refraction, blur, dispersion, rimStrength);
 
         if (!IsLoaded) return;
 
@@ -461,7 +475,7 @@ public partial class FolderWindow : Window
                     },
                     new TextBlock
                     {
-                        Text = "Перетащите ярлыки",
+                        Text = LocalizationService.T("Перетащите ярлыки", "Drag shortcuts here"),
                         FontSize = 11,
                         Margin = new Thickness(6, 2, 6, 0),
                         TextAlignment = TextAlignment.Center,
@@ -565,12 +579,7 @@ public partial class FolderWindow : Window
         var expandMi = new MenuItem { Header = LocalizationService.T("Развернуть папку", "Expand folder") };
         expandMi.Click += (_, _) => OpenExpanded();
         var removeMi = new MenuItem { Header = LocalizationService.T("Убрать из папки", "Remove from folder") };
-        removeMi.Click += (_, _) =>
-        {
-            Folder.Items.Remove(item);
-            _app.SaveConfig();
-            ApplyVisualsAndLayout();
-        };
+        removeMi.Click += (_, _) => _app.RemoveItemWithUndo(this, item);
         var settingsMi = new MenuItem { Header = LocalizationService.T("Настройки папки...", "Folder settings...") };
         settingsMi.Click += (_, _) => _app.OpenFolderSettings(this);
         var newFolderMi = new MenuItem { Header = LocalizationService.T("+ Создать новую папку", "+ Create new folder") };
@@ -755,7 +764,9 @@ public partial class FolderWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             Background = System.Windows.Media.Brushes.Transparent,
             Cursor = Cursors.Hand,
-            ToolTip = $"Развернуть папку «{Folder.Name}» ({Folder.Items.Count})",
+            ToolTip = LocalizationService.T(
+                $"Развернуть папку «{Folder.Name}» ({Folder.Items.Count})",
+                $"Expand \"{Folder.Name}\" ({Folder.Items.Count})"),
             Child = visualContainer
         };
 
@@ -862,8 +873,10 @@ public partial class FolderWindow : Window
     {
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
-            Title = "Выберите приложение или ярлык",
-            Filter = "Приложения и ярлыки (*.exe;*.lnk;*.url;*.bat;*.cmd)|*.exe;*.lnk;*.url;*.bat;*.cmd|Все файлы (*.*)|*.*",
+            Title = LocalizationService.T("Выберите приложение или ярлык", "Choose an app or shortcut"),
+            Filter = LocalizationService.T(
+                "Приложения и ярлыки (*.exe;*.lnk;*.url;*.bat;*.cmd)|*.exe;*.lnk;*.url;*.bat;*.cmd|Все файлы (*.*)|*.*",
+                "Apps & shortcuts (*.exe;*.lnk;*.url;*.bat;*.cmd)|*.exe;*.lnk;*.url;*.bat;*.cmd|All files (*.*)|*.*"),
             Multiselect = true,
             DereferenceLinks = false
         };
@@ -906,7 +919,7 @@ public partial class FolderWindow : Window
         }
         else if (duplicates > 0)
         {
-            ToastNotificationWindow.ShowToast("Это приложение уже есть в папке");
+            ToastNotificationWindow.ShowToast(LocalizationService.T("Это приложение уже есть в папке", "This app is already in the folder"));
         }
 
         return added;

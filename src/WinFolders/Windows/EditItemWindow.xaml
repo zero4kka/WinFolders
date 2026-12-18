@@ -33,8 +33,8 @@
                 </Border>
 
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                    <TextBlock Text="Редактирование ярлыка" FontSize="14.5" FontWeight="SemiBold" Foreground="#F8FAFC"/>
-                    <TextBlock Text="Имя, аргументы и своя иконка" FontSize="11" Foreground="#94A3B8"/>
+                    <TextBlock x:Name="HeaderTitleText" Text="Редактирование ярлыка" FontSize="14.5" FontWeight="SemiBold" Foreground="#F8FAFC"/>
+                    <TextBlock x:Name="HeaderSubtitleText" Text="Имя, аргументы и своя иконка" FontSize="11" Foreground="#94A3B8"/>
                 </StackPanel>
 
                 <Button x:Name="CloseBtn" Grid.Column="2" Width="26" Height="26" Click="Cancel_Click">
@@ -45,19 +45,19 @@
             </Grid>
 
             <!-- Name -->
-            <TextBlock Text="НАЗВАНИЕ" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" Margin="0,0,0,4"/>
+            <TextBlock x:Name="NameLabel" Text="НАЗВАНИЕ" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" Margin="0,0,0,4"/>
             <Border CornerRadius="10" Background="#16FFFFFF" BorderBrush="#26FFFFFF" BorderThickness="1" Padding="9,6" Margin="0,0,0,10">
                 <TextBox x:Name="NameBox" Background="Transparent" BorderThickness="0" Foreground="#F8FAFC" CaretBrush="White" FontSize="12.5"/>
             </Border>
 
             <!-- Arguments -->
-            <TextBlock Text="АРГУМЕНТЫ ЗАПУСКА (НЕОБЯЗАТЕЛЬНО)" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" Margin="0,0,0,4"/>
+            <TextBlock x:Name="ArgsLabel" Text="АРГУМЕНТЫ ЗАПУСКА (НЕОБЯЗАТЕЛЬНО)" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" Margin="0,0,0,4"/>
             <Border CornerRadius="10" Background="#16FFFFFF" BorderBrush="#26FFFFFF" BorderThickness="1" Padding="9,6" Margin="0,0,0,12">
                 <TextBox x:Name="ArgsBox" Background="Transparent" BorderThickness="0" Foreground="#E2E8F0" CaretBrush="White" FontSize="12"/>
             </Border>
 
             <!-- Custom Icon -->
-            <TextBlock Text="ИКОНКА" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" Margin="0,0,0,6"/>
+            <TextBlock x:Name="IconLabel" Text="ИКОНКА" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" Margin="0,0,0,6"/>
             <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
                 <Button x:Name="PickIconBtn" Content="Выбрать иконку..." Height="28" Padding="12,0" FontSize="12" Margin="0,0,8,0" Click="PickIcon_Click"/>
                 <Button x:Name="ResetIconBtn" Content="Сбросить" Height="28" Padding="12,0" FontSize="12" Click="ResetIcon_Click"/>

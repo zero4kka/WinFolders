@@ -59,11 +59,37 @@ public class FolderModel
     }
 
     public bool LiquidGlassEnabled { get; set; } = true;
+    public double LiquidGlassRefraction { get; set; } = 20.0;
+    public double LiquidGlassBlur { get; set; } = 3.0;
+    public double LiquidGlassRim { get; set; } = 0.85;
     public bool ShowTileBackground { get; set; } = true;
     public double TileOpacity { get; set; } = 0.16;
     public bool ShowFolderTitle { get; set; } = false;
 
     public List<ShortcutItem> Items { get; set; } = [];
+
+    /// <summary>
+    /// Copies visual appearance & Liquid Glass tuning from another folder without altering position or shortcuts.
+    /// </summary>
+    public void CopyStyleFrom(FolderModel source)
+    {
+        Columns = source.Columns;
+        Rows = source.Rows;
+        CellSize = source.CellSize;
+        CellSpacing = source.CellSpacing;
+        Padding = source.Padding;
+        CornerRadius = source.CornerRadius;
+        BackgroundHex = source.BackgroundHex;
+        BackgroundOpacity = source.BackgroundOpacity;
+        ShowRimAndBorder = source.ShowRimAndBorder;
+        LiquidGlassEnabled = source.LiquidGlassEnabled;
+        LiquidGlassRefraction = source.LiquidGlassRefraction;
+        LiquidGlassBlur = source.LiquidGlassBlur;
+        LiquidGlassRim = source.LiquidGlassRim;
+        ShowTileBackground = source.ShowTileBackground;
+        TileOpacity = source.TileOpacity;
+        ShowFolderTitle = source.ShowFolderTitle;
+    }
 
     [JsonIgnore]
     public double ComputedWidth => Padding * 2 + Columns * CellSize + Math.Max(0, Columns - 1) * CellSpacing;

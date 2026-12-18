@@ -28,6 +28,8 @@ public sealed class GlobalHotkeyHelper : IDisposable
     private bool _registered;
     private readonly Action _onPressed;
 
+    public bool IsRegistered => _registered;
+
     public GlobalHotkeyHelper(Action onPressed)
     {
         _onPressed = onPressed;

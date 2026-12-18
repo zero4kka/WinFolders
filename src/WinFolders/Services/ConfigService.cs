@@ -78,7 +78,7 @@ public static class ConfigService
     private static bool Sanitize(AppConfig cfg)
     {
         bool migrated = false;
-        cfg.LiquidGlassFps = Math.Clamp(cfg.LiquidGlassFps <= 0 ? 25 : cfg.LiquidGlassFps, 5, 60);
+        cfg.LiquidGlassFps = Math.Clamp(cfg.LiquidGlassFps <= 0 ? 60 : cfg.LiquidGlassFps, 15, 120);
         foreach (var f in cfg.Folders)
         {
             f.Columns = Math.Clamp(f.Columns, 2, 6);
@@ -86,6 +86,9 @@ public static class ConfigService
             f.CellSize = Math.Clamp(f.CellSize, 56, 140);
             f.CornerRadius = Math.Clamp(f.CornerRadius, 0, 56);
             f.BackgroundOpacity = Math.Clamp(f.BackgroundOpacity, 0.0, 1.0);
+            f.LiquidGlassRefraction = Math.Clamp(double.IsNaN(f.LiquidGlassRefraction) ? 20.0 : f.LiquidGlassRefraction, 0.0, 45.0);
+            f.LiquidGlassBlur = Math.Clamp(double.IsNaN(f.LiquidGlassBlur) || f.LiquidGlassBlur <= 0 ? 3.0 : f.LiquidGlassBlur, 0.5, 8.0);
+            f.LiquidGlassRim = Math.Clamp(double.IsNaN(f.LiquidGlassRim) ? 0.85 : f.LiquidGlassRim, 0.0, 1.5);
             f.TileOpacity = Math.Clamp(f.TileOpacity, 0.0, 0.9);
             f.Items ??= [];
             foreach (var item in f.Items)

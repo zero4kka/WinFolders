@@ -220,4 +220,92 @@ public class CoreLogicTests
         Assert.False(LocalizationService.IsRussian);
         Assert.Equal("Folder", LocalizationService.T("Папка", "Folder"));
     }
+
+    [Fact]
+    public void FolderModel_CopyStyleFromPreservesPositionAndItems()
+    {
+        var source = new FolderModel
+        {
+            Name = "Source",
+            Left = 100,
+            Top = 200,
+            Columns = 4,
+            Rows = 3,
+            CellSize = 78,
+            CornerRadius = 18,
+            BackgroundHex = "#1A365D",
+            BackgroundOpacity = 0.45,
+            LiquidGlassEnabled = true,
+            LiquidGlassRefraction = 32,
+            LiquidGlassBlur = 5.5,
+            LiquidGlassRim = 1.2,
+            ShowTileBackground = false,
+            ShowFolderTitle = true,
+            Items = [new ShortcutItem { Name = "AppA", TargetPath = "a.exe" }]
+        };
+
+        var targetItem = new ShortcutItem { Name = "AppB", TargetPath = "b.exe" };
+        var target = new FolderModel
+        {
+            Name = "Target",
+            Left = 500,
+            Top = 600,
+            Items = [targetItem]
+        };
+
+        target.CopyStyleFrom(source);
+
+        Assert.Equal("Target", target.Name);
+        Assert.Equal(500, target.Left);
+        Assert.Equal(600, target.Top);
+        Assert.Single(target.Items);
+        Assert.Equal("AppB", target.Items[0].Name);
+        Assert.Equal(4, target.Columns);
+        Assert.Equal(3, target.Rows);
+        Assert.Equal(78, target.CellSize);
+        Assert.Equal(18, target.CornerRadius);
+        Assert.Equal("#1A365D", target.BackgroundHex);
+        Assert.Equal(0.45, target.BackgroundOpacity);
+        Assert.Equal(32, target.LiquidGlassRefraction);
+        Assert.Equal(5.5, target.LiquidGlassBlur);
+        Assert.Equal(1.2, target.LiquidGlassRim);
+        Assert.False(target.ShowTileBackground);
+        Assert.True(target.ShowFolderTitle);
+    }
+
+    [Fact]
+    public void ConfigService_Preserves120FpsAndLiquidGlassTuning()
+    {
+        string tempFile = Path.Combine(Path.GetTempPath(), $"winfolders-fps-test-{Guid.NewGuid():N}.json");
+        try
+        {
+            var cfg = new AppConfig
+            {
+                LiquidGlassFps = 120,
+                Folders =
+                [
+                    new FolderModel
+                    {
+                        Name = "HighFps",
+                        LiquidGlassRefraction = 36,
+                        LiquidGlassBlur = 4.5,
+                        LiquidGlassRim = 1.1
+                    }
+                ]
+            };
+
+            ConfigService.SaveToFile(cfg, tempFile);
+            var loaded = ConfigService.LoadFromFile(tempFile);
+
+            Assert.NotNull(loaded);
+            Assert.Equal(120, loaded!.LiquidGlassFps);
+            Assert.Equal(36, loaded.Folders[0].LiquidGlassRefraction);
+            Assert.Equal(4.5, loaded.Folders[0].LiquidGlassBlur);
+            Assert.Equal(1.1, loaded.Folders[0].LiquidGlassRim);
+        }
+        finally
+        {
+            if (File.Exists(tempFile)) File.Delete(tempFile);
+        }
+    }
 }

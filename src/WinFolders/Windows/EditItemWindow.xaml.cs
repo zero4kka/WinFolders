@@ -5,6 +5,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using WinFolders.Models;
 using WinFolders.Native;
+using WinFolders.Services;
 using Color = System.Windows.Media.Color;
 using Cursors = System.Windows.Input.Cursors;
 
@@ -25,6 +26,7 @@ public partial class EditItemWindow : Window
 
         NameBox.Text = item.Name;
         ArgsBox.Text = item.Arguments ?? string.Empty;
+        ApplyLocalization();
         RefreshPreview();
 
         StyleButton(CloseBtn, accent: false, radius: 13);
@@ -92,26 +94,44 @@ public partial class EditItemWindow : Window
         }
     }
 
+    private void ApplyLocalization()
+    {
+        Title = LocalizationService.T("Изменить ярлык", "Edit shortcut");
+        HeaderTitleText.Text = LocalizationService.T("Редактирование ярлыка", "Edit shortcut");
+        HeaderSubtitleText.Text = LocalizationService.T("Имя, аргументы и своя иконка", "Name, arguments and custom icon");
+        NameLabel.Text = LocalizationService.T("НАЗВАНИЕ", "NAME");
+        ArgsLabel.Text = LocalizationService.T("АРГУМЕНТЫ ЗАПУСКА (НЕОБЯЗАТЕЛЬНО)", "LAUNCH ARGUMENTS (OPTIONAL)");
+        IconLabel.Text = LocalizationService.T("ИКОНКА", "ICON");
+        PickIconBtn.Content = LocalizationService.T("Выбрать иконку...", "Choose icon...");
+        ResetIconBtn.Content = LocalizationService.T("Сбросить", "Reset");
+        CancelBtn.Content = LocalizationService.T("Отмена", "Cancel");
+        SaveBtn.Content = LocalizationService.T("Сохранить", "Save");
+    }
+
     private void PickIcon_Click(object sender, RoutedEventArgs e)
     {
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
-            Title = "Выберите иконку (PNG, ICO, JPG, EXE)",
-            Filter = "Иконки и изображения (*.png;*.ico;*.jpg;*.jpeg;*.exe)|*.png;*.ico;*.jpg;*.jpeg;*.exe|Все файлы (*.*)|*.*"
+            Title = LocalizationService.T("Выберите иконку (PNG, ICO, JPG, EXE)", "Choose an icon (PNG, ICO, JPG, EXE)"),
+            Filter = LocalizationService.T(
+                "Иконки и изображения (*.png;*.ico;*.jpg;*.jpeg;*.exe)|*.png;*.ico;*.jpg;*.jpeg;*.exe|Все файлы (*.*)|*.*",
+                "Icons & images (*.png;*.ico;*.jpg;*.jpeg;*.exe)|*.png;*.ico;*.jpg;*.jpeg;*.exe|All files (*.*)|*.*")
         };
 
         if (dlg.ShowDialog() == true)
         {
+            IconExtractor.InvalidatePath(_pendingCustomIcon);
             _pendingCustomIcon = dlg.FileName;
-            IconExtractor.ClearCache();
+            IconExtractor.InvalidatePath(_pendingCustomIcon);
             RefreshPreview();
         }
     }
 
     private void ResetIcon_Click(object sender, RoutedEventArgs e)
     {
+        IconExtractor.InvalidatePath(_pendingCustomIcon);
         _pendingCustomIcon = null;
-        IconExtractor.ClearCache();
+        IconExtractor.InvalidatePath(_item.TargetPath);
         RefreshPreview();
     }
 

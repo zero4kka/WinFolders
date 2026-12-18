@@ -197,9 +197,17 @@ public static class DesktopWindowHelper
         }
         else
         {
-            OverlayElevatedWindows.Remove(hwnd);
-            SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
-            SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
+            // Keep hwnd inside OverlayElevatedWindows WHILE calling SetWindowPos so
+            // DesktopLayerWndProc does not inject SWP_NOZORDER and block lowering back to desktop!
+            try
+            {
+                SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
+                SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
+            }
+            finally
+            {
+                OverlayElevatedWindows.Remove(hwnd);
+            }
         }
     }
 

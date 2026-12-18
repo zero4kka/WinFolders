@@ -1,10 +1,11 @@
 <Window x:Class="WinFolders.Windows.FolderSettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shaders="clr-namespace:WinFolders.Shaders"
         Title="Настройки папки"
-        Width="346"
+        Width="352"
         SizeToContent="Height"
-        MaxHeight="640"
+        MaxHeight="680"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -16,6 +17,17 @@
         SnapsToDevicePixels="True"
         KeyDown="Window_KeyDown">
     <Grid x:Name="ClipHost">
+        <!-- Live GPU HLSL Liquid Glass layer matching the folder -->
+        <Image x:Name="LiquidGlassLayer"
+               Stretch="Fill"
+               RenderOptions.BitmapScalingMode="HighQuality"
+               IsHitTestVisible="False"
+               Visibility="Collapsed">
+            <Image.Effect>
+                <shaders:LiquidGlassEffect x:Name="SettingsGlassShader"/>
+            </Image.Effect>
+        </Image>
+
         <Border x:Name="RootBorder"
                 CornerRadius="24"
                 BorderThickness="1"
@@ -154,7 +166,16 @@
                             <TextBlock x:Name="RadiusValText" Grid.Column="2" Text="28" FontSize="11.5" TextAlignment="Right" VerticalAlignment="Center"/>
                         </Grid>
 
-                        <Border x:Name="Divider1" Height="1" Background="#20FFFFFF" Margin="0,2,0,10"/>
+                        <!-- Apply style to all folders -->
+                        <Button x:Name="ApplyAllBtn"
+                                Content="Применить стиль ко всем папкам"
+                                Height="28"
+                                Margin="0,0,0,10"
+                                FontSize="11.5"
+                                FontWeight="Medium"
+                                Click="ApplyAll_Click"/>
+
+                        <Border x:Name="Divider1" Height="1" Background="#20FFFFFF" Margin="0,0,0,10"/>
 
                         <!-- Right-aligned toggle switches -->
                         <Grid Margin="0,0,0,8">
@@ -176,17 +197,50 @@
                             <CheckBox x:Name="LiquidGlassCheck" Grid.Column="1" Style="{StaticResource PillToggleStyle}" Checked="VisualControlChanged" Unchecked="VisualControlChanged"/>
                         </Grid>
 
-                        <!-- Liquid Glass FPS slider + fullscreen auto-pause -->
+                        <!-- Liquid Glass tuning sliders + FPS + fullscreen auto-pause -->
                         <StackPanel x:Name="LiquidGlassOptionsPanel" Margin="0,0,0,8">
-                            <Grid Margin="0,2,0,6">
+                            <Grid Margin="0,2,0,5">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="126"/>
+                                    <ColumnDefinition Width="108"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="46"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="FpsLabel" Grid.Column="0" Text="FPS Liquid Glass" FontSize="11.5" VerticalAlignment="Center"/>
-                                <Slider x:Name="FpsSlider" Grid.Column="1" Style="{StaticResource MinimalSliderStyle}" Minimum="5" Maximum="60" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="FpsSlider_ValueChanged"/>
-                                <TextBlock x:Name="FpsValText" Grid.Column="2" Text="25 FPS" FontSize="11" TextAlignment="Right" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="RefractionLabel" Grid.Column="0" Text="Преломление" FontSize="11.5" VerticalAlignment="Center"/>
+                                <Slider x:Name="RefractionSlider" Grid.Column="1" Style="{StaticResource MinimalSliderStyle}" Minimum="0" Maximum="45" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="VisualControlChanged"/>
+                                <TextBlock x:Name="RefractionValText" Grid.Column="2" Text="20" FontSize="11" TextAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+
+                            <Grid Margin="0,1,0,5">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="108"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="46"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="BlurLabel" Grid.Column="0" Text="Размытие" FontSize="11.5" VerticalAlignment="Center"/>
+                                <Slider x:Name="BlurSlider" Grid.Column="1" Style="{StaticResource MinimalSliderStyle}" Minimum="0.5" Maximum="8" TickFrequency="0.5" IsSnapToTickEnabled="True" ValueChanged="VisualControlChanged"/>
+                                <TextBlock x:Name="BlurValText" Grid.Column="2" Text="3.0" FontSize="11" TextAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+
+                            <Grid Margin="0,1,0,5">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="108"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="46"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="RimLabel" Grid.Column="0" Text="Блик стекла" FontSize="11.5" VerticalAlignment="Center"/>
+                                <Slider x:Name="RimSlider" Grid.Column="1" Style="{StaticResource MinimalSliderStyle}" Minimum="0" Maximum="150" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="VisualControlChanged"/>
+                                <TextBlock x:Name="RimValText" Grid.Column="2" Text="85%" FontSize="11" TextAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+
+                            <Grid Margin="0,1,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="108"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="46"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="FpsLabel" Grid.Column="0" Text="FPS" FontSize="11.5" VerticalAlignment="Center"/>
+                                <Slider x:Name="FpsSlider" Grid.Column="1" Style="{StaticResource MinimalSliderStyle}" Minimum="15" Maximum="120" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="FpsSlider_ValueChanged"/>
+                                <TextBlock x:Name="FpsValText" Grid.Column="2" Text="60 FPS" FontSize="11" TextAlignment="Right" VerticalAlignment="Center"/>
                             </Grid>
 
                             <Grid>

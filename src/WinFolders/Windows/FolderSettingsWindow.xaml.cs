@@ -16,19 +16,26 @@ public partial class FolderSettingsWindow : Window
     private readonly FolderWindow _folderWindow;
     private readonly FolderModel _folder;
     private readonly App _app;
+    private LiveBackdropCapturer? _capturer;
+    private bool _hasCapturedGlassFrame;
+    private bool _isDragging;
     private bool _isInitializing = true;
+
+    public string FolderId => _folder.Id;
+    public bool UsesLiquidGlass => _folder.LiquidGlassEnabled && IsVisible;
+    public bool IsDraggingWindow => _isDragging;
 
     private readonly ObservableCollection<ItemRowViewModel> _itemRows = [];
 
-    private static readonly (string Name, string Hex)[] ColorPresets =
+    private static readonly (string NameRu, string NameEn, string Hex)[] ColorPresets =
     [
-        ("Тёмная", "#121216"),
-        ("Светлая", "#F5F7FA"),
-        ("Синяя", "#1A365D"),
-        ("Фиолетовая", "#3B1C4A"),
-        ("Изумрудная", "#144234"),
-        ("Бордовая", "#4C1D24"),
-        ("Графит", "#262830")
+        ("Тёмная", "Dark", "#121216"),
+        ("Светлая", "Light", "#F5F7FA"),
+        ("Синяя", "Blue", "#1A365D"),
+        ("Фиолетовая", "Purple", "#3B1C4A"),
+        ("Изумрудная", "Emerald", "#144234"),
+        ("Бордовая", "Burgundy", "#4C1D24"),
+        ("Графит", "Graphite", "#262830")
     ];
 
     public FolderSettingsWindow(FolderWindow folderWindow, App app)
@@ -40,8 +47,13 @@ public partial class FolderSettingsWindow : Window
 
         SourceInitialized += (_, _) => DesktopWindowHelper.HideFromAltTab(this);
         Loaded += OnLoaded;
+        SizeChanged += (_, _) => UpdateLiquidGlassGeometry();
+        LocationChanged += (_, _) =>
+        {
+            if (_isDragging && _folder.LiquidGlassEnabled) CaptureGlassFrame();
+        };
+        Closed += (_, _) => StopLiquidGlass();
 
-        BuildSwatches();
         LoadFromFolder();
         ItemsListBox.ItemsSource = _itemRows;
         RefreshItemsList();
@@ -50,28 +62,158 @@ public partial class FolderSettingsWindow : Window
         _isInitializing = false;
     }
 
+    public void ReloadFromModel()
+    {
+        _isInitializing = true;
+        try
+        {
+            LoadFromFolder();
+            ApplyFolderThemeToSettings();
+        }
+        finally
+        {
+            _isInitializing = false;
+        }
+    }
+
+    public void RefreshItemsExternal()
+    {
+        RefreshItemsList(Math.Min(ItemsListBox.SelectedIndex, _folder.Items.Count - 1));
+    }
+
     public void ApplyLocalization()
     {
         Title = LocalizationService.T("Настройки папки", "Folder Settings");
+        NameBox.ToolTip = LocalizationService.T("Нажмите, чтобы переименовать папку", "Click to rename folder");
         NewFolderBtn.Content = LocalizationService.T("+ Папка", "+ Folder");
+        NewFolderBtn.ToolTip = LocalizationService.T("Создать ещё одну папку на рабочем столе", "Create another desktop folder");
+        CloseBtn.ToolTip = LocalizationService.T("Закрыть (Esc)", "Close (Esc)");
         GridLabel.Text = LocalizationService.T("Сетка", "Grid");
         ColorLabel.Text = LocalizationService.T("Цвет", "Color");
         TransparencyLabel.Text = LocalizationService.T("Прозрачность", "Transparency");
         SizeLabel.Text = LocalizationService.T("Размер", "Size");
         RadiusLabel.Text = LocalizationService.T("Углы", "Corners");
+        ApplyAllBtn.Content = LocalizationService.T("Применить стиль ко всем папкам", "Apply style to all folders");
         SnapLabel.Text = LocalizationService.T("Выравнивание по сетке Windows", "Snap to Windows grid");
+        LiquidGlassLabel.ToolTip = LocalizationService.T(
+            "Оптическое преломление и размытие фона (скрывает окно со скриншотов пока включено)",
+            "Optical glass refraction and blur (hides window from screenshots while enabled)");
+        RefractionLabel.Text = LocalizationService.T("Преломление", "Refraction");
+        BlurLabel.Text = LocalizationService.T("Размытие", "Blur");
+        RimLabel.Text = LocalizationService.T("Блик стекла", "Rim glow");
+        FpsLabel.Text = LocalizationService.T("Частота FPS", "Refresh FPS");
         PauseFullscreenLabel.Text = LocalizationService.T("Пауза Liquid Glass на весь экран", "Pause Liquid Glass in fullscreen");
+        PauseFullscreenLabel.ToolTip = LocalizationService.T(
+            "Автоматически останавливает Liquid Glass при запуске игр, видео или окон на весь экран",
+            "Automatically pauses Liquid Glass during fullscreen games, videos, or maximized apps");
         GlassLabel.Text = LocalizationService.T("Блик и рамка стекла", "Glass rim & border");
         TilesLabel.Text = LocalizationService.T("Подложки под иконками", "Icon tile backgrounds");
         ShowTitleLabel.Text = LocalizationService.T("Название на виджете", "Show folder title");
         ItemsLabel.Text = LocalizationService.T("Приложения", "Apps");
         AddFileBtn.Content = LocalizationService.T("+ Файл", "+ App");
         AddDirBtn.Content = LocalizationService.T("+ Папка", "+ Folder");
+        EditItemBtn.ToolTip = LocalizationService.T("Изменить имя и иконку выбранного элемента", "Edit selected item name & icon");
+        UpBtn.ToolTip = LocalizationService.T("Выше (сделать большой иконкой)", "Move up");
+        DownBtn.ToolTip = LocalizationService.T("Ниже", "Move down");
+        RemoveBtn.ToolTip = LocalizationService.T("Удалить выбранное", "Remove selected");
+        BuildSwatches();
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         PositionNextToFolder();
+        UpdateLiquidGlassState();
+        _app.UpdateSharedLiquidGlassTimer();
+    }
+
+    public void OnSharedLiquidGlassTick()
+    {
+        if (!_folder.LiquidGlassEnabled || !IsVisible) return;
+        CaptureGlassFrame();
+    }
+
+    private void UpdateLiquidGlassState()
+    {
+        if (!_folder.LiquidGlassEnabled)
+        {
+            StopLiquidGlass();
+            return;
+        }
+
+        UpdateLiquidGlassGeometry();
+
+        if (!IsLoaded) return;
+
+        LiveBackdropCapturer.SetExcludeFromCapture(this, true);
+        _capturer ??= new LiveBackdropCapturer();
+
+        if (!_hasCapturedGlassFrame)
+        {
+            Dispatcher.BeginInvoke(CaptureGlassFrame, System.Windows.Threading.DispatcherPriority.Render);
+        }
+        _app.UpdateSharedLiquidGlassTimer();
+    }
+
+    private void UpdateLiquidGlassGeometry()
+    {
+        double w = ActualWidth > 0 ? ActualWidth : Width;
+        double h = ActualHeight > 0 ? ActualHeight : Height;
+        if (w <= 0 || h <= 0) return;
+
+        bool isLight = _folder.IsLightTheme();
+        var baseColor = _folder.ParseBackgroundColor();
+        double r = Math.Clamp(_folder.CornerRadius, 12, 28);
+
+        SettingsGlassShader.Dimensions = new System.Windows.Media.Media3D.Point4D(w, h, r, 0);
+        // Keep a tasteful tint floor so settings labels and controls stay crisp over bright wallpapers
+        double tintOpacity = Math.Clamp(_folder.BackgroundOpacity + 0.34, 0.56, 0.88);
+        SettingsGlassShader.TintColor = new System.Windows.Media.Media3D.Point4D(
+            baseColor.R / 255.0,
+            baseColor.G / 255.0,
+            baseColor.B / 255.0,
+            tintOpacity);
+
+        double refraction = Math.Clamp(_folder.LiquidGlassRefraction, 0.0, 45.0);
+        double blur = Math.Clamp(_folder.LiquidGlassBlur, 0.5, 8.0);
+        double dispersion = refraction * 0.11;
+        double baseRim = Math.Clamp(_folder.LiquidGlassRim, 0.0, 1.5);
+        double rimStrength = _folder.ShowRimAndBorder ? (isLight ? baseRim * 0.72 : baseRim) : baseRim * 0.28;
+        SettingsGlassShader.OpticalParams = new System.Windows.Media.Media3D.Point4D(refraction, blur, dispersion, rimStrength);
+    }
+
+    private void CaptureGlassFrame()
+    {
+        if (!_folder.LiquidGlassEnabled || _capturer == null || !IsVisible) return;
+
+        if (_capturer.CaptureBehindWindow(this) && _capturer.Bitmap != null)
+        {
+            if (!ReferenceEquals(LiquidGlassLayer.Source, _capturer.Bitmap))
+            {
+                LiquidGlassLayer.Source = _capturer.Bitmap;
+            }
+
+            if (!_hasCapturedGlassFrame)
+            {
+                _hasCapturedGlassFrame = true;
+                LiquidGlassLayer.Visibility = Visibility.Visible;
+                var baseColor = _folder.ParseBackgroundColor();
+                var hitOnly = new SolidColorBrush(Color.FromArgb(1, baseColor.R, baseColor.G, baseColor.B));
+                hitOnly.Freeze();
+                RootBorder.Background = hitOnly;
+                RootBorder.BorderThickness = new Thickness(0);
+            }
+        }
+    }
+
+    private void StopLiquidGlass()
+    {
+        _capturer?.Dispose();
+        _capturer = null;
+        _hasCapturedGlassFrame = false;
+        LiquidGlassLayer.Visibility = Visibility.Collapsed;
+        LiquidGlassLayer.Source = null;
+        LiveBackdropCapturer.SetExcludeFromCapture(this, false);
+        _app.UpdateSharedLiquidGlassTimer();
     }
 
     private void PositionNextToFolder()
@@ -103,19 +245,31 @@ public partial class FolderSettingsWindow : Window
         bool isLight = _folder.IsLightTheme();
         var baseColor = _folder.ParseBackgroundColor();
 
-        // Truly translucent settings card in the exact color of the folder (legible yet sleek over live wallpaper)
-        double panelOpacity = Math.Clamp(0.84 + (_folder.BackgroundOpacity - 0.30) * 0.14, 0.78, 0.94);
-        byte alpha = (byte)Math.Round(panelOpacity * 255);
-
         double r = Math.Clamp(_folder.CornerRadius, 12, 28);
         RootBorder.CornerRadius = new CornerRadius(r);
-        RootBorder.Background = new SolidColorBrush(Color.FromArgb(alpha, baseColor.R, baseColor.G, baseColor.B));
-        RootBorder.BorderBrush = new SolidColorBrush(isLight
-            ? Color.FromArgb(145, 255, 255, 255)
-            : Color.FromArgb(50, 255, 255, 255));
+        UpdateLiquidGlassState();
+
+        if (_folder.LiquidGlassEnabled && _hasCapturedGlassFrame)
+        {
+            var hitOnly = new SolidColorBrush(Color.FromArgb(1, baseColor.R, baseColor.G, baseColor.B));
+            hitOnly.Freeze();
+            RootBorder.Background = hitOnly;
+            RootBorder.BorderThickness = new Thickness(0);
+        }
+        else
+        {
+            // Truly translucent settings card in the exact color of the folder (legible yet sleek over live wallpaper)
+            double panelOpacity = Math.Clamp(0.84 + (_folder.BackgroundOpacity - 0.30) * 0.14, 0.78, 0.94);
+            byte alpha = (byte)Math.Round(panelOpacity * 255);
+            RootBorder.Background = new SolidColorBrush(Color.FromArgb(alpha, baseColor.R, baseColor.G, baseColor.B));
+            RootBorder.BorderThickness = new Thickness(1);
+            RootBorder.BorderBrush = new SolidColorBrush(isLight
+                ? Color.FromArgb(145, 255, 255, 255)
+                : Color.FromArgb(50, 255, 255, 255));
+        }
 
         var primaryText = new SolidColorBrush(isLight ? Color.FromRgb(15, 23, 42) : Color.FromRgb(243, 244, 246));
-        var secondaryText = new SolidColorBrush(isLight ? Color.FromArgb(190, 30, 41, 59) : Color.FromArgb(200, 226, 232, 240));
+        var secondaryText = new SolidColorBrush(isLight ? Color.FromArgb(195, 30, 41, 59) : Color.FromArgb(208, 226, 232, 240));
         var dividerBrush = new SolidColorBrush(isLight ? Color.FromArgb(32, 15, 23, 42) : Color.FromArgb(30, 255, 255, 255));
 
         NameBox.Foreground = primaryText;
@@ -125,7 +279,9 @@ public partial class FolderSettingsWindow : Window
         TextBlock[] labels =
         [
             GridLabel, ColorLabel, TransparencyLabel, SizeLabel, RadiusLabel,
-            SnapLabel, LiquidGlassLabel, FpsLabel, FpsValText, PauseFullscreenLabel, GlassLabel, TilesLabel, ShowTitleLabel, ItemsLabel,
+            SnapLabel, LiquidGlassLabel, RefractionLabel, RefractionValText,
+            BlurLabel, BlurValText, RimLabel, RimValText,
+            FpsLabel, FpsValText, PauseFullscreenLabel, GlassLabel, TilesLabel, ShowTitleLabel, ItemsLabel,
             ColsValText, RowsValText, CrossText, TransparencyValText, CellSizeValText, RadiusValText
         ];
         foreach (var tb in labels) tb.Foreground = secondaryText;
@@ -135,14 +291,14 @@ public partial class FolderSettingsWindow : Window
         Divider1.Background = dividerBrush;
         Divider2.Background = dividerBrush;
 
-        ListContainer.Background = new SolidColorBrush(isLight ? Color.FromArgb(20, 0, 0, 0) : Color.FromArgb(36, 0, 0, 0));
+        ListContainer.Background = new SolidColorBrush(isLight ? Color.FromArgb(22, 0, 0, 0) : Color.FromArgb(38, 0, 0, 0));
         ListContainer.BorderBrush = dividerBrush;
         ItemsListBox.Foreground = primaryText;
 
         System.Windows.Controls.Button[] buttons =
         [
             NewFolderBtn, CloseBtn, Preset2Btn, Preset3Btn, Preset4Btn,
-            ColMinusBtn, ColPlusBtn, RowMinusBtn, RowPlusBtn,
+            ColMinusBtn, ColPlusBtn, RowMinusBtn, RowPlusBtn, ApplyAllBtn,
             AddFileBtn, AddDirBtn, EditItemBtn, UpBtn, DownBtn, RemoveBtn
         ];
         foreach (var b in buttons) StyleMinimalButton(b, isLight, accent: b == NewFolderBtn);
@@ -187,7 +343,7 @@ public partial class FolderSettingsWindow : Window
     private void BuildSwatches()
     {
         SwatchesPanel.Children.Clear();
-        foreach (var (name, hex) in ColorPresets)
+        foreach (var (nameRu, nameEn, hex) in ColorPresets)
         {
             var color = (Color)System.Windows.Media.ColorConverter.ConvertFromString(hex);
             var btn = new System.Windows.Controls.Button
@@ -195,7 +351,7 @@ public partial class FolderSettingsWindow : Window
                 Width = 22,
                 Height = 22,
                 Margin = new Thickness(0, 0, 6, 0),
-                ToolTip = name,
+                ToolTip = LocalizationService.T(nameRu, nameEn),
                 Cursor = Cursors.Hand
             };
 
@@ -219,7 +375,7 @@ public partial class FolderSettingsWindow : Window
             Height = 22,
             FontSize = 13,
             FontWeight = FontWeights.Bold,
-            ToolTip = "Свой цвет...",
+            ToolTip = LocalizationService.T("Свой цвет...", "Custom color..."),
             Cursor = Cursors.Hand
         };
         var customTemplate = new ControlTemplate(typeof(System.Windows.Controls.Button));
@@ -249,7 +405,10 @@ public partial class FolderSettingsWindow : Window
         ShowTitleCheck.IsChecked = _folder.ShowFolderTitle;
         SnapGridCheck.IsChecked = _app.Config.SnapToWindowsGrid;
         LiquidGlassCheck.IsChecked = _folder.LiquidGlassEnabled;
-        FpsSlider.Value = Math.Clamp(_app.Config.LiquidGlassFps, 5, 60);
+        RefractionSlider.Value = Math.Clamp(_folder.LiquidGlassRefraction, 0.0, 45.0);
+        BlurSlider.Value = Math.Clamp(_folder.LiquidGlassBlur, 0.5, 8.0);
+        RimSlider.Value = Math.Round(Math.Clamp(_folder.LiquidGlassRim, 0.0, 1.5) * 100.0);
+        FpsSlider.Value = Math.Clamp(_app.Config.LiquidGlassFps, 15, 120);
         PauseFullscreenCheck.IsChecked = _app.Config.PauseLiquidGlassInFullscreen;
         LiquidGlassOptionsPanel.Visibility = _folder.LiquidGlassEnabled ? Visibility.Visible : Visibility.Collapsed;
         BlurCheck.IsChecked = _folder.ShowRimAndBorder;
@@ -270,20 +429,26 @@ public partial class FolderSettingsWindow : Window
         TransparencyValText.Text = $"{(int)TransparencySlider.Value}%";
         CellSizeValText.Text = $"{(int)CellSizeSlider.Value}";
         RadiusValText.Text = $"{(int)RadiusSlider.Value}";
-        FpsValText.Text = $"{(int)FpsSlider.Value} FPS";
+        RefractionValText.Text = $"{(int)Math.Round(RefractionSlider.Value)}";
+        BlurValText.Text = $"{BlurSlider.Value:F1}";
+        RimValText.Text = $"{(int)Math.Round(RimSlider.Value)}%";
+        FpsValText.Text = $"{(int)Math.Round(FpsSlider.Value)} FPS";
     }
 
     private void SyncToFolderAndSave()
     {
         if (_isInitializing) return;
 
-        _folder.Name = string.IsNullOrWhiteSpace(NameBox.Text) ? "Папка" : NameBox.Text.Trim();
+        _folder.Name = string.IsNullOrWhiteSpace(NameBox.Text) ? LocalizationService.T("Папка", "Folder") : NameBox.Text.Trim();
         _folder.ShowFolderTitle = ShowTitleCheck.IsChecked == true;
         _folder.CellSize = CellSizeSlider.Value;
         _folder.CornerRadius = RadiusSlider.Value;
         // Convert Transparency (0..100%) -> BackgroundOpacity (1.0..0.0)
         _folder.BackgroundOpacity = Math.Clamp(1.0 - (TransparencySlider.Value / 100.0), 0.0, 1.0);
         _folder.LiquidGlassEnabled = LiquidGlassCheck.IsChecked == true;
+        _folder.LiquidGlassRefraction = Math.Clamp(RefractionSlider.Value, 0.0, 45.0);
+        _folder.LiquidGlassBlur = Math.Clamp(BlurSlider.Value, 0.5, 8.0);
+        _folder.LiquidGlassRim = Math.Clamp(RimSlider.Value / 100.0, 0.0, 1.5);
         LiquidGlassOptionsPanel.Visibility = _folder.LiquidGlassEnabled ? Visibility.Visible : Visibility.Collapsed;
         _folder.ShowRimAndBorder = BlurCheck.IsChecked == true;
         _folder.ShowTileBackground = TileBgCheck.IsChecked == true;
@@ -326,8 +491,20 @@ public partial class FolderSettingsWindow : Window
     {
         if (e.ChangedButton == MouseButton.Left && e.OriginalSource is not System.Windows.Controls.TextBox)
         {
-            try { DragMove(); } catch { }
+            _isDragging = true;
+            try { DragMove(); }
+            catch { }
+            finally
+            {
+                _isDragging = false;
+                if (_folder.LiquidGlassEnabled) CaptureGlassFrame();
+            }
         }
+    }
+
+    private void ApplyAll_Click(object sender, RoutedEventArgs e)
+    {
+        _app.ApplyStyleToAllFolders(_folder);
     }
 
     private void NameBox_TextChanged(object sender, TextChangedEventArgs e) => SyncToFolderAndSave();
@@ -398,7 +575,7 @@ public partial class FolderSettingsWindow : Window
     {
         using var dlg = new System.Windows.Forms.FolderBrowserDialog
         {
-            Description = "Выберите папку Windows для добавления",
+            Description = LocalizationService.T("Выберите папку Windows для добавления", "Choose a Windows folder to add"),
             UseDescriptionForTitle = true
         };
 
@@ -459,10 +636,8 @@ public partial class FolderSettingsWindow : Window
         int idx = ItemsListBox.SelectedIndex;
         if (idx < 0 || idx >= _folder.Items.Count) return;
 
-        _folder.Items.RemoveAt(idx);
-        _app.SaveConfig();
-        _folderWindow.ApplyVisualsAndLayout();
-        RefreshItemsList(Math.Min(idx, _folder.Items.Count - 1));
+        var item = _folder.Items[idx];
+        _app.RemoveItemWithUndo(_folderWindow, item, () => RefreshItemsList(Math.Min(idx, _folder.Items.Count - 1)));
     }
 
     private void Window_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)

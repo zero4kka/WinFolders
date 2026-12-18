@@ -34,7 +34,7 @@ public readonly record struct UpdateDownloadProgress(
 /// </summary>
 public static class UpdateCheckerService
 {
-    public const string CurrentVersion = "1.3.2";
+    public const string CurrentVersion = "1.4.0";
     private const string LatestReleaseApi = "https://api.github.com/repos/zero4kka/WinFolders/releases/latest";
     private const string FallbackReleasesUrl = "https://github.com/zero4kka/WinFolders/releases/latest";
 

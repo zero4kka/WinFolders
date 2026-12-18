@@ -233,8 +233,12 @@ public partial class ExpandedFolderWindow : Window
                 baseColor.G / 255.0,
                 baseColor.B / 255.0,
                 Math.Clamp(_folder.BackgroundOpacity + 0.16, 0.22, 0.85));
-            double rimStrength = _folder.ShowRimAndBorder ? (isLight ? 0.58 : 0.82) : 0.22;
-            ExpandedGlassShader.OpticalParams = new System.Windows.Media.Media3D.Point4D(20.0, 2.8, 2.6, rimStrength);
+            double refraction = Math.Clamp(_folder.LiquidGlassRefraction, 0.0, 45.0);
+            double blur = Math.Clamp(_folder.LiquidGlassBlur, 0.5, 8.0);
+            double dispersion = refraction * 0.11;
+            double baseRim = Math.Clamp(_folder.LiquidGlassRim, 0.0, 1.5);
+            double rimStrength = _folder.ShowRimAndBorder ? (isLight ? baseRim * 0.70 : baseRim * 0.96) : baseRim * 0.25;
+            ExpandedGlassShader.OpticalParams = new System.Windows.Media.Media3D.Point4D(refraction, blur, dispersion, rimStrength);
 
             RootBorder.Background = System.Windows.Media.Brushes.Transparent;
             RootBorder.BorderThickness = new Thickness(0);
@@ -393,7 +397,9 @@ public partial class ExpandedFolderWindow : Window
             Background = System.Windows.Media.Brushes.Transparent,
             Cursor = Cursors.Hand,
             AllowDrop = true,
-            ToolTip = $"{item.Name}\n(перетащите для сортировки или в другую папку)",
+            ToolTip = LocalizationService.T(
+                $"{item.Name}\n(перетащите для сортировки или в другую папку)",
+                $"{item.Name}\n(drag to reorder or move to another folder)"),
             Child = visualTile
         };
 
@@ -439,13 +445,7 @@ public partial class ExpandedFolderWindow : Window
         };
 
         var removeMi = new MenuItem { Header = LocalizationService.T("Убрать из папки", "Remove from folder") };
-        removeMi.Click += (_, _) =>
-        {
-            _folder.Items.Remove(item);
-            _app.SaveConfig();
-            _ownerFolderWindow.ApplyVisualsAndLayout();
-            ApplyStyleAndRender();
-        };
+        removeMi.Click += (_, _) => _app.RemoveItemWithUndo(_ownerFolderWindow, item, () => { if (!_closing) ApplyStyleAndRender(); });
 
         menu.Items.Add(runMi);
         menu.Items.Add(editMi);
@@ -644,10 +644,7 @@ public partial class ExpandedFolderWindow : Window
                 var target = _folder.Items.FirstOrDefault(x => x.Id == parts[1]);
                 if (target != null)
                 {
-                    _folder.Items.Remove(target);
-                    _app.SaveConfig();
-                    _ownerFolderWindow.ApplyVisualsAndLayout();
-                    ToastNotificationWindow.ShowToast(LocalizationService.T($"Убрано: {target.Name}", $"Removed: {target.Name}"));
+                    _app.RemoveItemWithUndo(_ownerFolderWindow, target, () => { if (!_closing) ApplyStyleAndRender(); });
                 }
             }
             e.Handled = true;

@@ -106,6 +106,19 @@ public static class IconExtractor
 
     public static void ClearCache() => Cache.Clear();
 
+    public static void InvalidatePath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return;
+        string prefix = path + "|";
+        foreach (string key in Cache.Keys)
+        {
+            if (key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                Cache.TryRemove(key, out _);
+            }
+        }
+    }
+
     public static ImageSource? GetIcon(string targetPath, string? customIconPath = null, int size = 128)
     {
         string lookup = !string.IsNullOrWhiteSpace(customIconPath) ? customIconPath : targetPath;

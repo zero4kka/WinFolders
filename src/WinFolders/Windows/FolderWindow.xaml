@@ -8,6 +8,7 @@
         ResizeMode="NoResize"
         ShowInTaskbar="False"
         AllowDrop="True"
+        KeyDown="Window_KeyDown"
         DragOver="Window_DragOver"
         DragLeave="Window_DragLeave"
         Drop="Window_Drop"
@@ -62,7 +63,8 @@
                         BorderBrush="#CC60A5FA"
                         BorderThickness="2"
                         IsHitTestVisible="False">
-                    <TextBlock Text="+ Добавить в папку"
+                    <TextBlock x:Name="DropOverlayText"
+                               Text="+ Добавить в папку"
                                HorizontalAlignment="Center"
                                VerticalAlignment="Center"
                                FontSize="13"

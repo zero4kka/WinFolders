@@ -85,7 +85,11 @@ public partial class App : System.Windows.Application
         _singleInstanceMutex = new Mutex(true, "WinFolders_SingleInstance_Mutex_v1", out bool isFirstInstance);
         if (!isFirstInstance)
         {
-            ThemedDialog.Info("WinFolders уже запущен", "Программа уже работает в системном трее. Нажмите дважды на её иконку, чтобы открыть настройки.");
+            ThemedDialog.Info(
+                LocalizationService.T("WinFolders уже запущен", "WinFolders is already running"),
+                LocalizationService.T(
+                    "Программа уже работает в системном трее. Нажмите дважды на её иконку, чтобы открыть настройки.",
+                    "The app is already running in the system tray. Double-click its icon to open settings."));
             Shutdown();
             return;
         }
@@ -139,7 +143,14 @@ public partial class App : System.Windows.Application
         _hotkeyHelper = new GlobalHotkeyHelper(() => Dispatcher.BeginInvoke(() => SetOverlayMode(!_isOverlayMode)));
         if (Config.EnableOverlayHotkey)
         {
-            _hotkeyHelper.Enable();
+            if (!_hotkeyHelper.Enable())
+            {
+                ToastNotificationWindow.ShowToast(
+                    LocalizationService.T(
+                        "Ctrl+Alt+Space занято другой программой — используйте меню трея",
+                        "Ctrl+Alt+Space is used by another app — use the tray menu"),
+                    4000);
+            }
         }
 
         InitializeTrayIcon();
@@ -249,6 +260,14 @@ public partial class App : System.Windows.Application
         if (_isOverlayMode == elevated) return;
         _isOverlayMode = elevated;
 
+        if (!elevated)
+        {
+            foreach (var ew in _expandedWindows.ToList())
+            {
+                ew.Close();
+            }
+        }
+
         foreach (var fw in _folderWindows)
         {
             DesktopWindowHelper.SetOverlayElevated(fw, elevated);
@@ -259,19 +278,31 @@ public partial class App : System.Windows.Application
             }
         }
 
+        RebuildTrayMenu();
+
         if (elevated)
         {
             UpdateSharedLiquidGlassTimer();
             ToastNotificationWindow.ShowToast(
-                LocalizationService.T("Папки поверх окон · Ctrl+Alt+Space чтобы вернуть", "Folders on top · Press Ctrl+Alt+Space to dismiss"),
-                1800);
+                LocalizationService.T("Папки поверх окон · Esc или Ctrl+Alt+Space чтобы вернуть", "Folders on top · Press Esc or Ctrl+Alt+Space to dismiss"),
+                2200);
         }
     }
 
     public void SetOverlayHotkeyEnabled(bool enabled)
     {
         Config.EnableOverlayHotkey = enabled;
-        if (enabled) _hotkeyHelper?.Enable();
+        if (enabled)
+        {
+            if (_hotkeyHelper != null && !_hotkeyHelper.Enable())
+            {
+                ToastNotificationWindow.ShowToast(
+                    LocalizationService.T(
+                        "Ctrl+Alt+Space занято другой программой — используйте меню трея",
+                        "Ctrl+Alt+Space is used by another app — use the tray menu"),
+                    4000);
+            }
+        }
         else
         {
             _hotkeyHelper?.Disable();
@@ -332,7 +363,17 @@ public partial class App : System.Windows.Application
             }
         }
 
-        if (!anyActive && _expandedWindows.Count == 0)
+        bool anySettingsGlass = false;
+        foreach (var sw in _openSettings.Values)
+        {
+            if (sw.UsesLiquidGlass)
+            {
+                anySettingsGlass = true;
+                if (sw.IsDraggingWindow) boostFullRate = true;
+            }
+        }
+
+        if (!anyActive && _expandedWindows.Count == 0 && !anySettingsGlass)
         {
             DetachLiquidGlassLoop();
             return;
@@ -365,12 +406,20 @@ public partial class App : System.Windows.Application
         {
             _expandedWindows[i].OnSharedLiquidGlassTick();
         }
+
+        foreach (var sw in _openSettings.Values)
+        {
+            if (sw.UsesLiquidGlass)
+            {
+                sw.OnSharedLiquidGlassTick();
+            }
+        }
     }
 
     private void OnFullscreenCheckTick(object? sender, EventArgs e)
     {
         bool pauseEnabled = Config.PauseLiquidGlassInFullscreen;
-        bool anyUnpaused = _expandedWindows.Count > 0;
+        bool anyUnpaused = _expandedWindows.Count > 0 || _openSettings.Values.Any(s => s.UsesLiquidGlass);
 
         foreach (var fw in _folderWindows)
         {
@@ -394,7 +443,9 @@ public partial class App : System.Windows.Application
 
     public void UpdateSharedLiquidGlassTimer()
     {
-        bool anyEnabled = Config.Folders.Any(f => f.LiquidGlassEnabled) || _expandedWindows.Count > 0;
+        bool anyEnabled = Config.Folders.Any(f => f.LiquidGlassEnabled) ||
+                          _expandedWindows.Count > 0 ||
+                          _openSettings.Values.Any(s => s.UsesLiquidGlass);
         if (!anyEnabled)
         {
             DetachLiquidGlassLoop();
@@ -470,22 +521,15 @@ public partial class App : System.Windows.Application
     {
         var folder = new FolderModel
         {
-            Name = $"Папка {Config.Folders.Count + 1}",
+            Name = LocalizationService.T($"Папка {Config.Folders.Count + 1}", $"Folder {Config.Folders.Count + 1}"),
             Left = left ?? (80 + Config.Folders.Count * 40),
             Top = top ?? (80 + Config.Folders.Count * 40),
-            Columns = inheritStyleFrom?.Columns ?? 2,
-            Rows = inheritStyleFrom?.Rows ?? 2,
-            CellSize = inheritStyleFrom?.CellSize ?? 90,
-            CornerRadius = inheritStyleFrom?.CornerRadius ?? 28,
-            BackgroundHex = inheritStyleFrom?.BackgroundHex ?? "#121216",
-            BackgroundOpacity = inheritStyleFrom?.BackgroundOpacity ?? 0.30,
-            ShowRimAndBorder = inheritStyleFrom?.ShowRimAndBorder ?? true,
-            LiquidGlassEnabled = inheritStyleFrom?.LiquidGlassEnabled ?? true,
-            ShowTileBackground = inheritStyleFrom?.ShowTileBackground ?? true,
-            TileOpacity = inheritStyleFrom?.TileOpacity ?? 0.16,
-            ShowFolderTitle = inheritStyleFrom?.ShowFolderTitle ?? false,
             Items = []
         };
+        if (inheritStyleFrom != null)
+        {
+            folder.CopyStyleFrom(inheritStyleFrom);
+        }
 
         Config.Folders.Add(folder);
         SaveConfig();
@@ -508,6 +552,62 @@ public partial class App : System.Windows.Application
         RebuildTrayMenu();
     }
 
+    public void ApplyStyleToAllFolders(FolderModel source)
+    {
+        int updated = 0;
+        foreach (var fw in _folderWindows)
+        {
+            if (fw.Folder.Id == source.Id) continue;
+            fw.Folder.CopyStyleFrom(source);
+            fw.ApplyVisualsAndLayout();
+            updated++;
+        }
+
+        foreach (var sw in _openSettings.Values)
+        {
+            sw.ReloadFromModel();
+        }
+
+        UpdateSharedLiquidGlassTimer();
+        SaveConfig();
+
+        ToastNotificationWindow.ShowToast(
+            updated > 0
+                ? LocalizationService.T($"Стиль применён ко всем папкам ({updated + 1})", $"Style applied to all folders ({updated + 1})")
+                : LocalizationService.T("Других папок пока нет", "No other folders yet"));
+    }
+
+    public void RemoveItemWithUndo(FolderWindow folderWindow, ShortcutItem item, Action? afterChange = null)
+    {
+        var folder = folderWindow.Folder;
+        int originalIndex = folder.Items.IndexOf(item);
+        if (originalIndex < 0) return;
+
+        folder.Items.RemoveAt(originalIndex);
+        SaveConfig();
+        folderWindow.ApplyVisualsAndLayout();
+        afterChange?.Invoke();
+
+        ToastNotificationWindow.ShowActionToast(
+            LocalizationService.T($"Убрано: {item.Name}", $"Removed: {item.Name}"),
+            LocalizationService.T("Вернуть", "Undo"),
+            () =>
+            {
+                if (!Config.Folders.Contains(folder)) return;
+                if (folder.Items.Any(x => x.Id == item.Id)) return;
+                int insertAt = Math.Clamp(originalIndex, 0, folder.Items.Count);
+                folder.Items.Insert(insertAt, item);
+                SaveConfig();
+                folderWindow.ApplyVisualsAndLayout();
+                afterChange?.Invoke();
+                foreach (var sw in _openSettings.Values)
+                {
+                    if (sw.FolderId == folder.Id) sw.RefreshItemsExternal();
+                }
+            },
+            durationMs: 4500);
+    }
+
     public void MoveItemBetweenFolders(string sourceFolderId, string itemId, FolderWindow targetWindow)
     {
         var sourceWin = _folderWindows.FirstOrDefault(w => w.Folder.Id == sourceFolderId);
@@ -518,7 +618,9 @@ public partial class App : System.Windows.Application
 
         if (targetWindow.Folder.Items.Any(x => string.Equals(x.TargetPath, item.TargetPath, StringComparison.OrdinalIgnoreCase)))
         {
-            ToastNotificationWindow.ShowToast($"«{item.Name}» уже есть в «{targetWindow.Folder.Name}»");
+            ToastNotificationWindow.ShowToast(LocalizationService.T(
+                $"«{item.Name}» уже есть в «{targetWindow.Folder.Name}»",
+                $"\"{item.Name}\" is already in \"{targetWindow.Folder.Name}\""));
             return;
         }
 
@@ -527,15 +629,17 @@ public partial class App : System.Windows.Application
         SaveConfig();
         sourceWin.ApplyVisualsAndLayout();
         targetWindow.ApplyVisualsAndLayout();
-        ToastNotificationWindow.ShowToast($"Перенесено в «{targetWindow.Folder.Name}»");
+        ToastNotificationWindow.ShowToast(LocalizationService.T(
+            $"Перенесено в «{targetWindow.Folder.Name}»",
+            $"Moved to \"{targetWindow.Folder.Name}\""));
     }
 
     public void ExportConfig()
     {
         var dlg = new Microsoft.Win32.SaveFileDialog
         {
-            Title = "Экспорт настроек WinFolders",
-            Filter = "Конфигурация WinFolders (*.json)|*.json",
+            Title = LocalizationService.T("Экспорт настроек WinFolders", "Export WinFolders settings"),
+            Filter = LocalizationService.T("Конфигурация WinFolders (*.json)|*.json", "WinFolders config (*.json)|*.json"),
             FileName = $"WinFolders-backup-{DateTime.Now:yyyy-MM-dd}.json"
         };
 
@@ -545,11 +649,11 @@ public partial class App : System.Windows.Application
             {
                 FlushConfigSave();
                 ConfigService.SaveToFile(Config, dlg.FileName);
-                ToastNotificationWindow.ShowToast("Конфигурация успешно экспортирована");
+                ToastNotificationWindow.ShowToast(LocalizationService.T("Конфигурация успешно экспортирована", "Configuration exported"));
             }
             catch (Exception ex)
             {
-                ThemedDialog.Info("Ошибка экспорта", ex.Message);
+                ThemedDialog.Info(LocalizationService.T("Ошибка экспорта", "Export error"), ex.Message);
             }
         }
     }
@@ -558,8 +662,8 @@ public partial class App : System.Windows.Application
     {
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
-            Title = "Импорт настроек WinFolders",
-            Filter = "Конфигурация WinFolders (*.json)|*.json"
+            Title = LocalizationService.T("Импорт настроек WinFolders", "Import WinFolders settings"),
+            Filter = LocalizationService.T("Конфигурация WinFolders (*.json)|*.json", "WinFolders config (*.json)|*.json")
         };
 
         if (dlg.ShowDialog() == true)
@@ -569,7 +673,9 @@ public partial class App : System.Windows.Application
                 var loaded = ConfigService.LoadFromFile(dlg.FileName);
                 if (loaded == null)
                 {
-                    ThemedDialog.Info("Неверный файл", "Выбранный JSON-файл не содержит папок WinFolders.");
+                    ThemedDialog.Info(
+                        LocalizationService.T("Неверный файл", "Invalid file"),
+                        LocalizationService.T("Выбранный JSON-файл не содержит папок WinFolders.", "Selected JSON file does not contain WinFolders folders."));
                     return;
                 }
 
@@ -580,16 +686,19 @@ public partial class App : System.Windows.Application
                 _folderWindows.Clear();
 
                 Config = loaded;
+                LocalizationService.SetLanguage(Config.Language);
                 ConfigService.Save(Config);
                 foreach (var folder in Config.Folders) SpawnFolderWindow(folder);
                 UpdateSharedLiquidGlassTimer();
                 RebuildTrayMenu();
                 _appSettingsWindow?.RefreshState();
-                ToastNotificationWindow.ShowToast($"Импортировано папок: {Config.Folders.Count}");
+                ToastNotificationWindow.ShowToast(LocalizationService.T(
+                    $"Импортировано папок: {Config.Folders.Count}",
+                    $"Imported folders: {Config.Folders.Count}"));
             }
             catch (Exception ex)
             {
-                ThemedDialog.Info("Ошибка импорта", ex.Message);
+                ThemedDialog.Info(LocalizationService.T("Ошибка импорта", "Import error"), ex.Message);
             }
         }
     }
@@ -745,7 +854,15 @@ public partial class App : System.Windows.Application
 
         menu.Items.Add(LocalizationService.T("Настройки WinFolders...", "WinFolders settings..."), null, (_, _) => Dispatcher.BeginInvoke(OpenAppSettings));
         menu.Items.Add(LocalizationService.T("+ Создать новую папку", "+ Create new folder"), null, (_, _) => Dispatcher.BeginInvoke(() => CreateNewFolderNear(_folderWindows.LastOrDefault())));
-        menu.Items.Add(LocalizationService.T("Поверх окон (Ctrl+Alt+Space)", "Bring to front (Ctrl+Alt+Space)"), null, (_, _) => Dispatcher.BeginInvoke(() => SetOverlayMode(!_isOverlayMode)));
+        var overlayItem = new System.Windows.Forms.ToolStripMenuItem(
+            _isOverlayMode
+                ? LocalizationService.T("Вернуть на рабочий стол (Ctrl+Alt+Space)", "Send back to desktop (Ctrl+Alt+Space)")
+                : LocalizationService.T("Поверх окон (Ctrl+Alt+Space)", "Bring to front (Ctrl+Alt+Space)"))
+        {
+            Checked = _isOverlayMode
+        };
+        overlayItem.Click += (_, _) => Dispatcher.BeginInvoke(() => SetOverlayMode(!_isOverlayMode));
+        menu.Items.Add(overlayItem);
 
         var foldersMenu = new System.Windows.Forms.ToolStripMenuItem(LocalizationService.T($"Папки ({_folderWindows.Count})", $"Folders ({_folderWindows.Count})"));
         if (_folderWindows.Count == 0)
