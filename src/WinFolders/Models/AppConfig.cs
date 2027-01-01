@@ -150,21 +150,22 @@ public class FolderModel
         if (isLight)
         {
             var surface = Mix(seed, System.Windows.Media.Color.FromRgb(243, 244, 248), 0.35);
-            var surfaceHigh = Mix(surface, black, 0.06);
-            var tileHover = Mix(surface, black, 0.14);
-            var outline = System.Windows.Media.Color.FromArgb(46, 28, 27, 31);
+            var surfaceHigh = Mix(surface, black, 0.085);
+            var tileHover = Mix(surface, black, 0.17);
+            var outline = System.Windows.Media.Color.FromArgb(68, 28, 27, 31);
             var onSurface = System.Windows.Media.Color.FromRgb(28, 27, 31);
             var accent = Mix(seed, System.Windows.Media.Color.FromRgb(64, 90, 170), 0.65);
             return new MaterialPalette(surface, surfaceHigh, tileHover, outline, onSurface, accent);
         }
         else
         {
-            // Dark M3 tonal ladder: matte neutral-tinted surface container -> elevated squircle -> bright tonal pill
-            var baseDark = Mix(seed, System.Windows.Media.Color.FromRgb(20, 21, 25), 0.42);
-            var surfaceHigh = Mix(baseDark, white, 0.075);
-            var tileHover = Mix(baseDark, white, 0.21);
-            var outline = System.Windows.Media.Color.FromArgb(52, 230, 225, 229);
-            var onSurface = System.Windows.Media.Color.FromRgb(232, 230, 235);
+            // Authentic high-contrast M3 dark tonal ladder matching crisp matte pill docks:
+            // SurfaceContainer ~#141518 -> Tile ~#262629 -> Hover ~#3F3F46 -> crisp subtle rim
+            var baseDark = Mix(seed, System.Windows.Media.Color.FromRgb(20, 21, 24), 0.55);
+            var surfaceHigh = Mix(baseDark, white, 0.085);
+            var tileHover = Mix(baseDark, white, 0.205);
+            var outline = System.Windows.Media.Color.FromArgb(88, 215, 218, 226);
+            var onSurface = System.Windows.Media.Color.FromRgb(236, 238, 242);
             var accent = Mix(seed, System.Windows.Media.Color.FromRgb(168, 199, 250), 0.72);
             return new MaterialPalette(baseDark, surfaceHigh, tileHover, outline, onSurface, accent);
         }

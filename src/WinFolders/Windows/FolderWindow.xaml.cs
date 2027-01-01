@@ -255,15 +255,18 @@ public partial class FolderWindow : Window
 
             if (isM3)
             {
+                // Material You uses a rich, velvety matte surface container (never a hollow transparent wireframe),
+                // while gently honoring the transparency slider above 88%..100% range.
                 var m3 = Folder.GetMaterialPalette();
-                byte m3Alpha = (byte)Math.Round(Math.Clamp(opacity, 0.18, 1.0) * 255);
-                var m3Bg = new SolidColorBrush(Color.FromArgb(Math.Max((byte)1, m3Alpha), m3.SurfaceContainer.R, m3.SurfaceContainer.G, m3.SurfaceContainer.B));
+                double m3Opacity = 0.88 + opacity * 0.12;
+                byte m3Alpha = (byte)Math.Round(Math.Clamp(m3Opacity, 0.88, 1.0) * 255);
+                var m3Bg = new SolidColorBrush(Color.FromArgb(m3Alpha, m3.SurfaceContainer.R, m3.SurfaceContainer.G, m3.SurfaceContainer.B));
                 m3Bg.Freeze();
                 RootBorder.Background = m3Bg;
 
                 var m3Border = new SolidColorBrush(m3.OutlineVariant);
                 m3Border.Freeze();
-                RootBorder.BorderThickness = new Thickness(1);
+                RootBorder.BorderThickness = new Thickness(1.25);
                 RootBorder.BorderBrush = m3Border;
             }
             else if (Folder.LiquidGlassEnabled && _hasCapturedGlassFrame)
@@ -484,19 +487,30 @@ public partial class FolderWindow : Window
 
     private Border CreateEmptyPlaceholder(bool isLight)
     {
-        double innerRadius = Math.Max(10, Folder.CornerRadius - 10);
+        bool isM3 = Folder.MaterialYouStyle;
+        var m3 = Folder.GetMaterialPalette();
+        double outerMax = Math.Min(Width, Height) / 2.0;
+        double effectiveOuter = Math.Clamp(Folder.CornerRadius, 0, outerMax);
+        double innerRadius = Math.Max(10, effectiveOuter - Folder.Padding);
+
         var border = new Border
         {
             CornerRadius = new CornerRadius(innerRadius),
-            Background = new SolidColorBrush(isLight ? Color.FromArgb(18, 0, 0, 0) : Color.FromArgb(18, 255, 255, 255)),
-            BorderBrush = new SolidColorBrush(isLight ? Color.FromArgb(45, 0, 0, 0) : Color.FromArgb(35, 255, 255, 255)),
-            BorderThickness = new Thickness(1),
+            AllowDrop = true,
+            Background = isM3
+                ? new SolidColorBrush(m3.SurfaceContainerHigh)
+                : new SolidColorBrush(isLight ? Color.FromArgb(18, 0, 0, 0) : Color.FromArgb(18, 255, 255, 255)),
+            BorderBrush = isM3
+                ? System.Windows.Media.Brushes.Transparent
+                : new SolidColorBrush(isLight ? Color.FromArgb(45, 0, 0, 0) : Color.FromArgb(35, 255, 255, 255)),
+            BorderThickness = new Thickness(isM3 ? 0 : 1),
             Cursor = Cursors.Hand,
             Child = new StackPanel
             {
                 Orientation = Orientation.Vertical,
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+                IsHitTestVisible = false,
                 Children =
                 {
                     new TextBlock
@@ -505,20 +519,34 @@ public partial class FolderWindow : Window
                         FontSize = 26,
                         FontWeight = FontWeights.Light,
                         HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
-                        Foreground = new SolidColorBrush(isLight ? Color.FromArgb(175, 15, 23, 42) : Color.FromArgb(185, 255, 255, 255))
+                        Foreground = isM3
+                            ? new SolidColorBrush(m3.OnSurface)
+                            : new SolidColorBrush(isLight ? Color.FromArgb(175, 15, 23, 42) : Color.FromArgb(185, 255, 255, 255))
                     },
                     new TextBlock
                     {
                         Text = LocalizationService.T("Перетащите ярлыки", "Drag shortcuts here"),
-                        FontSize = 11,
-                        Margin = new Thickness(6, 2, 6, 0),
+                        FontSize = 11.5,
+                        Margin = new Thickness(6, 3, 6, 0),
                         TextAlignment = TextAlignment.Center,
                         TextWrapping = TextWrapping.Wrap,
-                        Foreground = new SolidColorBrush(isLight ? Color.FromArgb(145, 15, 23, 42) : Color.FromArgb(150, 255, 255, 255))
+                        Foreground = isM3
+                            ? new SolidColorBrush(Color.FromArgb(200, m3.OnSurface.R, m3.OnSurface.G, m3.OnSurface.B))
+                            : new SolidColorBrush(isLight ? Color.FromArgb(145, 15, 23, 42) : Color.FromArgb(150, 255, 255, 255))
                     }
                 }
             }
         };
+
+        if (isM3)
+        {
+            var hoverBg = new SolidColorBrush(m3.TileHover);
+            var normalBg = new SolidColorBrush(m3.SurfaceContainerHigh);
+            hoverBg.Freeze();
+            normalBg.Freeze();
+            border.MouseEnter += (_, _) => border.Background = hoverBg;
+            border.MouseLeave += (_, _) => border.Background = normalBg;
+        }
 
         border.MouseLeftButtonDown += (_, e) =>
         {
@@ -1079,9 +1107,41 @@ public partial class FolderWindow : Window
         }
     }
 
+    private static string? TryExtractDroppedUrl(System.Windows.IDataObject data)
+    {
+        if (data.GetDataPresent("UniformResourceLocatorW"))
+        {
+            if (data.GetData("UniformResourceLocatorW") is System.IO.MemoryStream ms)
+            {
+                string raw = System.Text.Encoding.Unicode.GetString(ms.ToArray()).TrimEnd('\0').Trim();
+                if (IsValidWebUrl(raw)) return raw;
+            }
+        }
+        if (data.GetDataPresent(System.Windows.DataFormats.UnicodeText) &&
+            data.GetData(System.Windows.DataFormats.UnicodeText) is string txt)
+        {
+            string trimmed = txt.Trim();
+            if (IsValidWebUrl(trimmed)) return trimmed;
+        }
+        if (data.GetDataPresent(System.Windows.DataFormats.Text) &&
+            data.GetData(System.Windows.DataFormats.Text) is string ascii)
+        {
+            string trimmed = ascii.Trim();
+            if (IsValidWebUrl(trimmed)) return trimmed;
+        }
+        return null;
+    }
+
+    private static bool IsValidWebUrl(string s) =>
+        (s.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+         s.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) &&
+        !s.Contains('\n') && !s.Contains('\r') &&
+        Uri.TryCreate(s, UriKind.Absolute, out _);
+
     private void Window_DragOver(object sender, DragEventArgs e)
     {
-        if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop))
+        if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop) ||
+            TryExtractDroppedUrl(e.Data) != null)
         {
             e.Effects = System.Windows.DragDropEffects.Copy;
             DropOverlay.Visibility = Visibility.Visible;
@@ -1112,6 +1172,10 @@ public partial class FolderWindow : Window
             {
                 AddPaths(files);
             }
+        }
+        else if (TryExtractDroppedUrl(e.Data) is string url)
+        {
+            AddPaths([url]);
         }
         else if (e.Data.GetDataPresent(ExpandedFolderWindow.DragItemFormat) &&
                  e.Data.GetData(ExpandedFolderWindow.DragItemFormat) is string payload)
