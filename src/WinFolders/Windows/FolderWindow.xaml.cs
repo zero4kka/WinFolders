@@ -603,7 +603,7 @@ public partial class FolderWindow : Window
         var hoverBrush = BuildTileBrush(isLight, hovered: true);
         bool isStrip = Folder.Rows == 1 || Folder.Columns == 1;
         bool useMono = Folder.MonochromeIcons;
-        var monoTint = GetMonochromeTint(isLight);
+        var (monoTint, monoShadow, _) = Folder.GetIconPalette();
 
         bool isSymbolGlyph = BuiltInIcons.IsBuiltIn(item.CustomIconPath) ||
                              (useMono && string.IsNullOrWhiteSpace(item.CustomIconPath) &&
@@ -613,7 +613,7 @@ public partial class FolderWindow : Window
             ? Math.Max(10, tileSide * 0.25)
             : Math.Max(7, tileSide * 0.16);
 
-        var iconSrc = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 256, useMono, monoTint);
+        var iconSrc = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 256, useMono, monoTint, monoShadow);
         var img = new Image
         {
             Source = iconSrc,
@@ -804,7 +804,7 @@ public partial class FolderWindow : Window
         var normalBrush = BuildTileBrush(isLight, hovered: false);
         var hoverBrush = BuildTileBrush(isLight, hovered: true);
         bool useMono = Folder.MonochromeIcons;
-        var monoTint = GetMonochromeTint(isLight);
+        var (monoTint, monoShadow, _) = Folder.GetIconPalette();
 
         var subGrid = new Grid
         {
@@ -822,7 +822,7 @@ public partial class FolderWindow : Window
             var item = miniItems[i];
             var miniImg = new Image
             {
-                Source = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 64, useMono, monoTint),
+                Source = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 64, useMono, monoTint, monoShadow),
                 Stretch = Stretch.Uniform,
                 Margin = new Thickness(2.5),
                 IsHitTestVisible = false
@@ -907,6 +907,17 @@ public partial class FolderWindow : Window
 
     private SolidColorBrush BuildTileBrush(bool isLight, bool hovered)
     {
+        var (_, _, needsLightTile) = Folder.GetIconPalette();
+        if (Folder.MonochromeIcons && needsLightTile)
+        {
+            var lightChip = hovered
+                ? Color.FromRgb(242, 244, 248)
+                : Color.FromRgb(220, 224, 231);
+            var chipBrush = new SolidColorBrush(lightChip);
+            chipBrush.Freeze();
+            return chipBrush;
+        }
+
         if (Folder.MaterialYouStyle)
         {
             var m3 = Folder.GetMaterialPalette();

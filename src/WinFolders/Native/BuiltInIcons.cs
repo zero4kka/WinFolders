@@ -562,7 +562,7 @@ public static class BuiltInIcons
     ///   preserves ALL internal detail and shading via contrast-enhanced tonal monochrome
     ///   instead of blowing out into solid white blobs!
     /// </summary>
-    public static ImageSource ToMonochrome(ImageSource source, Color tintColor)
+    public static ImageSource ToMonochrome(ImageSource source, Color tintColor, Color? shadowColor = null)
     {
         try
         {
@@ -607,7 +607,20 @@ public static class BuiltInIcons
 
             bool hasAlphaCutout = transparentCount >= total * 0.12;
             bool isTrulyFlatGlyph = hasAlphaCutout && stdDev < 18.0;
-            bool isLightTint = (0.299 * tintColor.R + 0.587 * tintColor.G + 0.114 * tintColor.B) > 128;
+            bool isDarkHighlight = (0.299 * tintColor.R + 0.587 * tintColor.G + 0.114 * tintColor.B) < 95;
+
+            Color low = shadowColor ?? (isDarkHighlight
+                ? Color.FromRgb(10, 11, 14)
+                : Color.FromRgb(26, 28, 34));
+            Color high = tintColor;
+
+            // For dark "Black" icon mode on light tiles, invert highlight/shadow direction so
+            // dark artwork stays crisp and readable without collapsing into a black silhouette.
+            if (isDarkHighlight)
+            {
+                low = Color.FromRgb(14, 16, 20);
+                high = Color.FromRgb(210, 214, 222);
+            }
 
             for (int i = 0; i < pixels.Length; i += 4)
             {
@@ -626,22 +639,17 @@ public static class BuiltInIcons
                 }
                 else
                 {
-                    // Preserve full internal detail & shading with clean tonal S-curve contrast
+                    // Rich duotone gradient mapping: deep shadow -> tinted highlight (never boring flat B&W!)
                     double lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
-                    // Gentle contrast boost so crests/logos (Frostpunk, PulseSync) stay crisp and readable
-                    double contrasted = Math.Clamp((lum - 0.5) * 1.18 + 0.5, 0.0, 1.0);
-                    double mapped = isLightTint
-                        ? 0.06 + contrasted * 0.90
-                        : 0.04 + contrasted * 0.86;
+                    double t = Math.Clamp((lum - 0.5) * 1.18 + 0.5, 0.0, 1.0);
 
-                    // Subtle tint warmth matching Material You onSurface tone
-                    double tr = mapped * (0.90 + 0.10 * (tintColor.R / 255.0));
-                    double tg = mapped * (0.90 + 0.10 * (tintColor.G / 255.0));
-                    double tb = mapped * (0.90 + 0.10 * (tintColor.B / 255.0));
+                    double tr = low.R + (high.R - low.R) * t;
+                    double tg = low.G + (high.G - low.G) * t;
+                    double tb = low.B + (high.B - low.B) * t;
 
-                    pixels[i] = (byte)Math.Round(Math.Clamp(tb, 0, 1) * 255);
-                    pixels[i + 1] = (byte)Math.Round(Math.Clamp(tg, 0, 1) * 255);
-                    pixels[i + 2] = (byte)Math.Round(Math.Clamp(tr, 0, 1) * 255);
+                    pixels[i] = (byte)Math.Round(Math.Clamp(tb, 0, 255));
+                    pixels[i + 1] = (byte)Math.Round(Math.Clamp(tg, 0, 255));
+                    pixels[i + 2] = (byte)Math.Round(Math.Clamp(tr, 0, 255));
                 }
             }
 

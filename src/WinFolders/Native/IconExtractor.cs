@@ -126,12 +126,14 @@ public static class IconExtractor
         string? customIconPath = null,
         int size = 128,
         bool monochrome = false,
-        System.Windows.Media.Color? monochromeTint = null)
+        System.Windows.Media.Color? monochromeTint = null,
+        System.Windows.Media.Color? monochromeShadow = null)
     {
         string lookup = !string.IsNullOrWhiteSpace(customIconPath) ? customIconPath : targetPath;
         if (string.IsNullOrWhiteSpace(lookup)) return null;
 
         var tint = monochromeTint ?? System.Windows.Media.Color.FromRgb(236, 238, 242);
+        var shadow = monochromeShadow ?? System.Windows.Media.Color.FromRgb(26, 28, 34);
 
         if (BuiltInIcons.IsBuiltIn(lookup))
         {
@@ -154,7 +156,7 @@ public static class IconExtractor
         }
 
         string key = monochrome
-            ? $"{lookup}|{size}|mono|{tint.R:X2}{tint.G:X2}{tint.B:X2}"
+            ? $"{lookup}|{size}|mono|{tint.R:X2}{tint.G:X2}{tint.B:X2}|{shadow.R:X2}{shadow.G:X2}{shadow.B:X2}"
             : $"{lookup}|{size}";
 
         return Cache.GetOrAdd(key, _ =>
@@ -162,7 +164,7 @@ public static class IconExtractor
             var baseImg = ExtractCore(lookup, size);
             if (baseImg != null && monochrome)
             {
-                return BuiltInIcons.ToMonochrome(baseImg, tint);
+                return BuiltInIcons.ToMonochrome(baseImg, tint, shadow);
             }
             return baseImg;
         });

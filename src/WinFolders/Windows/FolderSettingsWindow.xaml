@@ -95,7 +95,7 @@
                                 CornerRadius="13"
                                 Background="#1AFFFFFF"
                                 Padding="3"
-                                Margin="0,0,0,8">
+                                Margin="0,0,0,12">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -118,23 +118,6 @@
                                         Click="StyleMaterial_Click"/>
                             </Grid>
                         </Border>
-
-                        <!-- Quick 4 Material You tonal palettes (visible when Material You is active) -->
-                        <Grid x:Name="MaterialPalettesBar" Margin="0,0,0,12" Visibility="Collapsed">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="5"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="5"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="5"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <Button x:Name="M3BlackBtn" Grid.Column="0" Content="Чёрный" Height="26" FontSize="11" Click="M3Black_Click"/>
-                            <Button x:Name="M3GrayBtn" Grid.Column="2" Content="Серый" Height="26" FontSize="11" Click="M3Gray_Click"/>
-                            <Button x:Name="M3BeigeBtn" Grid.Column="4" Content="Бежевый" Height="26" FontSize="11" Click="M3Beige_Click"/>
-                            <Button x:Name="M3SageBtn" Grid.Column="6" Content="Шалфей" Height="26" FontSize="11" Click="M3Sage_Click"/>
-                        </Grid>
 
                         <!-- Grid presets + custom steppers -->
                         <Grid Margin="0,0,0,8">
@@ -320,15 +303,38 @@
                             <CheckBox x:Name="TileBgCheck" Grid.Column="1" Style="{StaticResource PillToggleStyle}" Checked="VisualControlChanged" Unchecked="VisualControlChanged"/>
                         </Grid>
 
-                        <Grid Margin="0,0,0,8">
+                        <Grid Margin="0,0,0,6">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="MonochromeLabel" Grid.Column="0" Text="Монохромные иконки" FontSize="12" VerticalAlignment="Center"
-                                       ToolTip="Делает иконки минималистичными белыми или тёмными под цвет папки"/>
+                                       ToolTip="Перекрашивает иконки в выбранный цвет (бежевый, серый, чёрный или шалфей)"/>
                             <CheckBox x:Name="MonochromeCheck" Grid.Column="1" Style="{StaticResource PillToggleStyle}" Checked="VisualControlChanged" Unchecked="VisualControlChanged"/>
                         </Grid>
+
+                        <!-- Icon duotone color selector (shown when Monochrome icons is ON) -->
+                        <StackPanel x:Name="IconColorBar" Margin="0,0,0,8" Visibility="Collapsed">
+                            <TextBlock x:Name="IconColorLabel" Text="Цвет иконок" FontSize="11" Margin="0,0,0,5"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="4"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="4"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="4"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="4"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="IconAutoBtn" Grid.Column="0" Content="Авто" Height="24" FontSize="10.5" Click="IconAuto_Click"/>
+                                <Button x:Name="IconBeigeBtn" Grid.Column="2" Content="Бежев." Height="24" FontSize="10.5" ToolTip="Бежевый" Click="IconBeige_Click"/>
+                                <Button x:Name="IconGrayBtn" Grid.Column="4" Content="Серый" Height="24" FontSize="10.5" Click="IconGray_Click"/>
+                                <Button x:Name="IconBlackBtn" Grid.Column="6" Content="Чёрный" Height="24" FontSize="10.5" Click="IconBlack_Click"/>
+                                <Button x:Name="IconSageBtn" Grid.Column="8" Content="Шалфей" Height="24" FontSize="10.5" Click="IconSage_Click"/>
+                            </Grid>
+                        </StackPanel>
 
                         <Grid Margin="0,0,0,10">
                             <Grid.ColumnDefinitions>

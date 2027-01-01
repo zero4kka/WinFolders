@@ -87,10 +87,13 @@ public partial class FolderSettingsWindow : Window
         Title = LocalizationService.T("Настройки папки", "Folder Settings");
         StyleGlassBtn.Content = LocalizationService.T("Стекло", "Glass");
         StyleMaterialBtn.Content = "Material You";
-        M3BlackBtn.Content = LocalizationService.T("Чёрный", "Black");
-        M3GrayBtn.Content = LocalizationService.T("Серый", "Gray");
-        M3BeigeBtn.Content = LocalizationService.T("Бежевый", "Beige");
-        M3SageBtn.Content = LocalizationService.T("Шалфей", "Sage");
+        IconColorLabel.Text = LocalizationService.T("Цвет иконок", "Icon color");
+        IconAutoBtn.Content = LocalizationService.T("Авто", "Auto");
+        IconBeigeBtn.Content = LocalizationService.T("Бежев.", "Beige");
+        IconBeigeBtn.ToolTip = LocalizationService.T("Бежевый", "Beige");
+        IconGrayBtn.Content = LocalizationService.T("Серый", "Gray");
+        IconBlackBtn.Content = LocalizationService.T("Чёрный", "Black");
+        IconSageBtn.Content = LocalizationService.T("Шалфей", "Sage");
         NameBox.ToolTip = LocalizationService.T("Нажмите, чтобы переименовать папку", "Click to rename folder");
         NewFolderBtn.Content = LocalizationService.T("+ Папка", "+ Folder");
         NewFolderBtn.ToolTip = LocalizationService.T("Создать ещё одну папку на рабочем столе", "Create another desktop folder");
@@ -295,17 +298,9 @@ public partial class FolderSettingsWindow : Window
         StyleMinimalButton(StyleGlassBtn, isLight, accent: !isM3, m3Palette: isM3 ? m3 : null, radius: 10);
         StyleMinimalButton(StyleMaterialBtn, isLight, accent: isM3, m3Palette: isM3 ? m3 : null, radius: 10);
 
-        MaterialPalettesBar.Visibility = isM3 ? Visibility.Visible : Visibility.Collapsed;
         GlassModeSection.Visibility = isM3 ? Visibility.Collapsed : Visibility.Visible;
-
-        if (isM3)
-        {
-            string curHex = _folder.BackgroundHex.ToUpperInvariant();
-            StyleMinimalButton(M3BlackBtn, isLight, accent: curHex == "#16171B" || curHex == "#121216", m3Palette: m3, radius: 9);
-            StyleMinimalButton(M3GrayBtn, isLight, accent: curHex == "#353840", m3Palette: m3, radius: 9);
-            StyleMinimalButton(M3BeigeBtn, isLight, accent: curHex == "#DFD4C6", m3Palette: m3, radius: 9);
-            StyleMinimalButton(M3SageBtn, isLight, accent: curHex == "#C7D3C9", m3Palette: m3, radius: 9);
-        }
+        IconColorBar.Visibility = _folder.MonochromeIcons ? Visibility.Visible : Visibility.Collapsed;
+        HighlightIconColorButtons(isLight, isM3 ? m3 : null);
 
         var primaryText = isM3
             ? new SolidColorBrush(m3.OnSurface)
@@ -322,7 +317,7 @@ public partial class FolderSettingsWindow : Window
             GridLabel, ColorLabel, TransparencyLabel, CellSizeLabel, RadiusLabel,
             SnapLabel, LiquidGlassLabel, RefractionLabel, RefractionValText,
             BlurLabel, BlurValText, RimLabel, RimValText,
-            FpsLabel, FpsValText, PauseFullscreenLabel, GlassLabel, TilesLabel, MonochromeLabel, ShowTitleLabel, ItemsLabel,
+            FpsLabel, FpsValText, PauseFullscreenLabel, GlassLabel, TilesLabel, MonochromeLabel, IconColorLabel, ShowTitleLabel, ItemsLabel,
             ColsValText, RowsValText, CrossText, TransparencyValText, CellSizeValText, RadiusValText
         ];
         foreach (var tb in labels) tb.Foreground = secondaryText;
@@ -596,15 +591,25 @@ public partial class FolderSettingsWindow : Window
         _app.SaveConfig();
     }
 
-    private void M3Black_Click(object sender, RoutedEventArgs e) => ApplyM3Palette("#16171B");
-    private void M3Gray_Click(object sender, RoutedEventArgs e) => ApplyM3Palette("#353840");
-    private void M3Beige_Click(object sender, RoutedEventArgs e) => ApplyM3Palette("#DFD4C6");
-    private void M3Sage_Click(object sender, RoutedEventArgs e) => ApplyM3Palette("#C7D3C9");
-
-    private void ApplyM3Palette(string hex)
+    private void HighlightIconColorButtons(bool isLight, MaterialPalette? m3)
     {
-        _folder.MaterialYouStyle = true;
-        _folder.BackgroundHex = hex;
+        string mode = (_folder.IconColorMode ?? "auto").ToLowerInvariant();
+        StyleMinimalButton(IconAutoBtn, isLight, accent: mode == "auto", m3Palette: m3, radius: 8);
+        StyleMinimalButton(IconBeigeBtn, isLight, accent: mode == "beige", m3Palette: m3, radius: 8);
+        StyleMinimalButton(IconGrayBtn, isLight, accent: mode == "gray", m3Palette: m3, radius: 8);
+        StyleMinimalButton(IconBlackBtn, isLight, accent: mode == "black", m3Palette: m3, radius: 8);
+        StyleMinimalButton(IconSageBtn, isLight, accent: mode == "sage", m3Palette: m3, radius: 8);
+    }
+
+    private void IconAuto_Click(object sender, RoutedEventArgs e) => ApplyIconColorMode("auto");
+    private void IconBeige_Click(object sender, RoutedEventArgs e) => ApplyIconColorMode("beige");
+    private void IconGray_Click(object sender, RoutedEventArgs e) => ApplyIconColorMode("gray");
+    private void IconBlack_Click(object sender, RoutedEventArgs e) => ApplyIconColorMode("black");
+    private void IconSage_Click(object sender, RoutedEventArgs e) => ApplyIconColorMode("sage");
+
+    private void ApplyIconColorMode(string mode)
+    {
+        _folder.IconColorMode = mode;
         _folderWindow.ApplyVisualsAndLayout();
         ApplyFolderThemeToSettings();
         RefreshItemsList(ItemsListBox.SelectedIndex);
@@ -792,14 +797,14 @@ public partial class FolderSettingsWindow : Window
         public ShortcutItem Model { get; }
         private readonly FolderModel _folder;
         public string Name => Model.Name;
-        public ImageSource? Icon => IconExtractor.GetIcon(
-            Model.TargetPath,
-            Model.CustomIconPath,
-            48,
-            _folder.MonochromeIcons,
-            _folder.MaterialYouStyle
-                ? _folder.GetMaterialPalette().OnSurface
-                : (_folder.IsLightTheme() ? Color.FromRgb(24, 24, 28) : Color.FromRgb(236, 238, 242)));
+        public ImageSource? Icon
+        {
+            get
+            {
+                var (hi, sh, _) = _folder.GetIconPalette();
+                return IconExtractor.GetIcon(Model.TargetPath, Model.CustomIconPath, 48, _folder.MonochromeIcons, hi, sh);
+            }
+        }
 
         public ItemRowViewModel(ShortcutItem model, FolderModel folder)
         {

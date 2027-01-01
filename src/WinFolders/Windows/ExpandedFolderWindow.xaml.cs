@@ -350,14 +350,14 @@ public partial class ExpandedFolderWindow : Window
         hoverBg.Freeze();
         dropHighlightBg.Freeze();
 
-        var monoTint = isM3 ? m3.OnSurface : (isLight ? Color.FromRgb(24, 24, 28) : Color.FromRgb(236, 238, 242));
+        var (monoTint, monoShadow, needsLightTile) = _folder.GetIconPalette();
         bool isSymbolGlyph = BuiltInIcons.IsBuiltIn(item.CustomIconPath) ||
                              (_folder.MonochromeIcons && string.IsNullOrWhiteSpace(item.CustomIconPath) &&
                               BuiltInIcons.ResolveMaterialSymbolForTarget(item.TargetPath) != null);
         double imgSide = isSymbolGlyph ? 34 : 44;
         var img = new Image
         {
-            Source = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 256, _folder.MonochromeIcons, monoTint),
+            Source = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 256, _folder.MonochromeIcons, monoTint, monoShadow),
             Width = imgSide,
             Height = imgSide,
             Stretch = Stretch.Uniform,
@@ -376,9 +376,11 @@ public partial class ExpandedFolderWindow : Window
             CornerRadius = new CornerRadius(isM3 ? 18 : 16),
             IsHitTestVisible = false,
             Background = _folder.ShowTileBackground
-                ? (isM3
-                    ? new SolidColorBrush(m3.SurfaceContainerHigh)
-                    : new SolidColorBrush(isLight ? Color.FromArgb(30, 0, 0, 0) : Color.FromArgb(32, 255, 255, 255)))
+                ? (_folder.MonochromeIcons && needsLightTile
+                    ? new SolidColorBrush(Color.FromRgb(220, 224, 231))
+                    : (isM3
+                        ? new SolidColorBrush(m3.SurfaceContainerHigh)
+                        : new SolidColorBrush(isLight ? Color.FromArgb(30, 0, 0, 0) : Color.FromArgb(32, 255, 255, 255))))
                 : System.Windows.Media.Brushes.Transparent,
             BorderBrush = _folder.ShowTileBackground && !isM3
                 ? new SolidColorBrush(isLight ? Color.FromArgb(35, 0, 0, 0) : Color.FromArgb(28, 255, 255, 255))

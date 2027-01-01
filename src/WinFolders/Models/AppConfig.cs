@@ -74,6 +74,7 @@ public class FolderModel
     public bool ShowTileBackground { get; set; } = true;
     public double TileOpacity { get; set; } = 0.16;
     public bool MonochromeIcons { get; set; } = false;
+    public string IconColorMode { get; set; } = "auto";
     public bool ShowFolderTitle { get; set; } = false;
 
     public List<ShortcutItem> Items { get; set; } = [];
@@ -100,6 +101,7 @@ public class FolderModel
         ShowTileBackground = source.ShowTileBackground;
         TileOpacity = source.TileOpacity;
         MonochromeIcons = source.MonochromeIcons;
+        IconColorMode = source.IconColorMode;
         ShowFolderTitle = source.ShowFolderTitle;
     }
 
@@ -121,6 +123,43 @@ public class FolderModel
         }
         catch { }
         return System.Windows.Media.Color.FromRgb(18, 18, 22);
+    }
+
+    /// <summary>
+    /// Returns the duotone (Highlight, Shadow) color pair for monochrome icons based on IconColorMode.
+    /// When NeedsLightTile is true, dark folders automatically use a soft light tile chip so black icons stay crisp.
+    /// </summary>
+    public (System.Windows.Media.Color Highlight, System.Windows.Media.Color Shadow, bool NeedsLightTile) GetIconPalette()
+    {
+        bool isLight = IsLightTheme();
+        string mode = (IconColorMode ?? "auto").Trim().ToLowerInvariant();
+
+        return mode switch
+        {
+            "beige" => (
+                System.Windows.Media.Color.FromRgb(236, 214, 184), // warm sand highlight
+                System.Windows.Media.Color.FromRgb(64, 48, 34),    // deep espresso shadow
+                false),
+            "gray" => (
+                System.Windows.Media.Color.FromRgb(186, 194, 206), // cool matte silver-gray
+                System.Windows.Media.Color.FromRgb(48, 53, 62),    // slate shadow
+                false),
+            "black" => (
+                System.Windows.Media.Color.FromRgb(24, 26, 31),    // crisp obsidian black
+                System.Windows.Media.Color.FromRgb(10, 11, 14),    // deep ink
+                !isLight),
+            "sage" => (
+                System.Windows.Media.Color.FromRgb(182, 214, 190), // Pixel pastel sage
+                System.Windows.Media.Color.FromRgb(34, 54, 40),    // deep forest shadow
+                false),
+            _ => MaterialYouStyle
+                ? (GetMaterialPalette().OnSurface,
+                    isLight ? System.Windows.Media.Color.FromRgb(18, 18, 22) : System.Windows.Media.Color.FromRgb(32, 34, 40),
+                    false)
+                : (isLight ? System.Windows.Media.Color.FromRgb(24, 24, 28) : System.Windows.Media.Color.FromRgb(236, 238, 242),
+                    isLight ? System.Windows.Media.Color.FromRgb(10, 10, 12) : System.Windows.Media.Color.FromRgb(26, 28, 32),
+                    false)
+        };
     }
 
     public bool IsLightTheme()
