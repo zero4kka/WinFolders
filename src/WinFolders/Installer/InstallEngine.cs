@@ -364,16 +364,14 @@ public static class InstallEngine
         }
         catch { }
 
-        // 4. Relaunch the newly updated WinFolders.exe and tell it to clean up our temporary file
+        // 4. Relaunch the newly updated WinFolders.exe DE-ELEVATED (Medium IL) so Explorer Drag & Drop
+        //    is never blocked by UIPI even when the updater had to elevate for Program Files.
         try
         {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = targetFull,
-                Arguments = $"--updated-from \"{selfExe}\"",
-                WorkingDirectory = targetDir,
-                UseShellExecute = true
-            });
+            WinFolders.Native.ShellDropHelper.StartDeElevatedOrNormal(
+                targetFull,
+                $"--updated-from \"{selfExe}\"",
+                targetDir);
         }
         catch { }
     }

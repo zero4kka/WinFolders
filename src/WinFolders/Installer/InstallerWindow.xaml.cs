@@ -324,7 +324,7 @@ public partial class InstallerWindow : Window
             case 3:
                 if (LaunchNowCheck.IsChecked == true && !string.IsNullOrWhiteSpace(_installedExePath) && File.Exists(_installedExePath))
                 {
-                    try { Process.Start(new ProcessStartInfo(_installedExePath) { UseShellExecute = true }); } catch { }
+                    try { WinFolders.Native.ShellDropHelper.StartDeElevatedOrNormal(_installedExePath); } catch { }
                 }
                 AnimatedClose();
                 break;

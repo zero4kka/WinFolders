@@ -76,6 +76,7 @@ public partial class FolderWindow : Window
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
         DesktopWindowHelper.AttachToDesktopLayer(this);
+        ShellDropHelper.EnableLegacyFileDrop(this, files => AddPaths(files));
     }
 
     private void OnLocationChanged(object? sender, EventArgs e)

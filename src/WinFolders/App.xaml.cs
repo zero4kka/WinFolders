@@ -82,6 +82,27 @@ public partial class App : System.Windows.Application
         }
 
         // 3. Normal Desktop Widget mode
+        //    If launched elevated (e.g. inherited from an Admin installer/updater or AtlasOS),
+        //    automatically re-spawn at normal user integrity so Explorer Drag & Drop works reliably.
+        bool skipDeelevate = e.Args.Any(a => a.Equals("--no-deelevate", StringComparison.OrdinalIgnoreCase));
+        if (!skipDeelevate && ShellDropHelper.IsProcessElevated())
+        {
+            string? selfExe = Environment.ProcessPath;
+            if (!string.IsNullOrWhiteSpace(selfExe) && File.Exists(selfExe))
+            {
+                string forwardedArgs = string.Join(" ", e.Args.Select(a => a.Contains(' ') ? $"\"{a}\"" : a));
+                string relaunchArgs = string.IsNullOrWhiteSpace(forwardedArgs)
+                    ? "--no-deelevate"
+                    : $"--no-deelevate {forwardedArgs}";
+
+                if (ShellDropHelper.StartDeElevatedOrNormal(selfExe, relaunchArgs))
+                {
+                    Shutdown();
+                    return;
+                }
+            }
+        }
+
         _singleInstanceMutex = new Mutex(true, "WinFolders_SingleInstance_Mutex_v1", out bool isFirstInstance);
         if (!isFirstInstance)
         {
