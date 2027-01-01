@@ -29,13 +29,14 @@ public partial class FolderSettingsWindow : Window
 
     private static readonly (string NameRu, string NameEn, string Hex)[] ColorPresets =
     [
-        ("Тёмная", "Dark", "#121216"),
+        ("Чёрная", "Black", "#16171B"),
+        ("Серая", "Gray", "#353840"),
+        ("Бежевая", "Beige", "#DFD4C6"),
+        ("Шалфей", "Sage", "#C7D3C9"),
         ("Светлая", "Light", "#F5F7FA"),
         ("Синяя", "Blue", "#1A365D"),
         ("Фиолетовая", "Purple", "#3B1C4A"),
-        ("Изумрудная", "Emerald", "#144234"),
-        ("Бордовая", "Burgundy", "#4C1D24"),
-        ("Графит", "Graphite", "#262830")
+        ("Бордовая", "Burgundy", "#4C1D24")
     ];
 
     public FolderSettingsWindow(FolderWindow folderWindow, App app)
@@ -86,6 +87,10 @@ public partial class FolderSettingsWindow : Window
         Title = LocalizationService.T("Настройки папки", "Folder Settings");
         StyleGlassBtn.Content = LocalizationService.T("Стекло", "Glass");
         StyleMaterialBtn.Content = "Material You";
+        M3BlackBtn.Content = LocalizationService.T("Чёрный", "Black");
+        M3GrayBtn.Content = LocalizationService.T("Серый", "Gray");
+        M3BeigeBtn.Content = LocalizationService.T("Бежевый", "Beige");
+        M3SageBtn.Content = LocalizationService.T("Шалфей", "Sage");
         NameBox.ToolTip = LocalizationService.T("Нажмите, чтобы переименовать папку", "Click to rename folder");
         NewFolderBtn.Content = LocalizationService.T("+ Папка", "+ Folder");
         NewFolderBtn.ToolTip = LocalizationService.T("Создать ещё одну папку на рабочем столе", "Create another desktop folder");
@@ -290,7 +295,17 @@ public partial class FolderSettingsWindow : Window
         StyleMinimalButton(StyleGlassBtn, isLight, accent: !isM3, m3Palette: isM3 ? m3 : null, radius: 10);
         StyleMinimalButton(StyleMaterialBtn, isLight, accent: isM3, m3Palette: isM3 ? m3 : null, radius: 10);
 
+        MaterialPalettesBar.Visibility = isM3 ? Visibility.Visible : Visibility.Collapsed;
         GlassModeSection.Visibility = isM3 ? Visibility.Collapsed : Visibility.Visible;
+
+        if (isM3)
+        {
+            string curHex = _folder.BackgroundHex.ToUpperInvariant();
+            StyleMinimalButton(M3BlackBtn, isLight, accent: curHex == "#16171B" || curHex == "#121216", m3Palette: m3, radius: 9);
+            StyleMinimalButton(M3GrayBtn, isLight, accent: curHex == "#353840", m3Palette: m3, radius: 9);
+            StyleMinimalButton(M3BeigeBtn, isLight, accent: curHex == "#DFD4C6", m3Palette: m3, radius: 9);
+            StyleMinimalButton(M3SageBtn, isLight, accent: curHex == "#C7D3C9", m3Palette: m3, radius: 9);
+        }
 
         var primaryText = isM3
             ? new SolidColorBrush(m3.OnSurface)
@@ -575,6 +590,21 @@ public partial class FolderSettingsWindow : Window
     {
         if (_folder.MaterialYouStyle) return;
         _folder.MaterialYouStyle = true;
+        _folderWindow.ApplyVisualsAndLayout();
+        ApplyFolderThemeToSettings();
+        RefreshItemsList(ItemsListBox.SelectedIndex);
+        _app.SaveConfig();
+    }
+
+    private void M3Black_Click(object sender, RoutedEventArgs e) => ApplyM3Palette("#16171B");
+    private void M3Gray_Click(object sender, RoutedEventArgs e) => ApplyM3Palette("#353840");
+    private void M3Beige_Click(object sender, RoutedEventArgs e) => ApplyM3Palette("#DFD4C6");
+    private void M3Sage_Click(object sender, RoutedEventArgs e) => ApplyM3Palette("#C7D3C9");
+
+    private void ApplyM3Palette(string hex)
+    {
+        _folder.MaterialYouStyle = true;
+        _folder.BackgroundHex = hex;
         _folderWindow.ApplyVisualsAndLayout();
         ApplyFolderThemeToSettings();
         RefreshItemsList(ItemsListBox.SelectedIndex);

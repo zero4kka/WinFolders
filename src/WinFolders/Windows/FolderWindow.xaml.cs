@@ -613,7 +613,7 @@ public partial class FolderWindow : Window
             ? Math.Max(10, tileSide * 0.25)
             : Math.Max(7, tileSide * 0.16);
 
-        var iconSrc = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 128, useMono, monoTint);
+        var iconSrc = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 256, useMono, monoTint);
         var img = new Image
         {
             Source = iconSrc,

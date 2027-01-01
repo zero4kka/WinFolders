@@ -497,7 +497,57 @@ public static class BuiltInIcons
 
             var cropped = new CroppedBitmap(source, new Int32Rect(cropX, cropY, cropSize, cropSize));
             cropped.Freeze();
-            return cropped;
+
+            // Gently sharpen small legacy emblems (e.g. 48x48 MSI Afterburner) so upscaling stays crisp
+            return cropSize <= 64 ? ApplySubtleSharpen(cropped) : cropped;
+        }
+        catch
+        {
+            return source;
+        }
+    }
+
+    private static BitmapSource ApplySubtleSharpen(BitmapSource source)
+    {
+        try
+        {
+            var fmt = new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+            int w = fmt.PixelWidth;
+            int h = fmt.PixelHeight;
+            if (w < 8 || h < 8) return source;
+
+            int stride = w * 4;
+            byte[] src = new byte[stride * h];
+            byte[] dst = new byte[stride * h];
+            fmt.CopyPixels(src, stride, 0);
+            Array.Copy(src, dst, src.Length);
+
+            // Mild 3x3 unsharp kernel (preserves natural edges without harsh halos)
+            const double strength = 0.35;
+            for (int y = 1; y < h - 1; y++)
+            {
+                for (int x = 1; x < w - 1; x++)
+                {
+                    int idx = y * stride + x * 4;
+                    if (src[idx + 3] < 16) continue;
+
+                    for (int c = 0; c < 3; c++)
+                    {
+                        double center = src[idx + c];
+                        double avg = (
+                            src[((y - 1) * stride + x * 4) + c] +
+                            src[((y + 1) * stride + x * 4) + c] +
+                            src[(y * stride + (x - 1) * 4) + c] +
+                            src[(y * stride + (x + 1) * 4) + c]) * 0.25;
+                        double val = center + (center - avg) * strength;
+                        dst[idx + c] = (byte)Math.Round(Math.Clamp(val, 0.0, 255.0));
+                    }
+                }
+            }
+
+            var result = BitmapSource.Create(w, h, fmt.DpiX, fmt.DpiY, PixelFormats.Bgra32, null, dst, stride);
+            result.Freeze();
+            return result;
         }
         catch
         {

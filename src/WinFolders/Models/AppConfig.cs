@@ -149,23 +149,26 @@ public class FolderModel
 
         if (isLight)
         {
-            var surface = Mix(seed, System.Windows.Media.Color.FromRgb(243, 244, 248), 0.35);
-            var surfaceHigh = Mix(surface, black, 0.085);
-            var tileHover = Mix(surface, black, 0.17);
-            var outline = System.Windows.Media.Color.FromArgb(68, 28, 27, 31);
-            var onSurface = System.Windows.Media.Color.FromRgb(28, 27, 31);
-            var accent = Mix(seed, System.Windows.Media.Color.FromRgb(64, 90, 170), 0.65);
+            // Keep warm beige / sage hues rich and unmistakable (Pixel Material You style)
+            var surface = Mix(seed, System.Windows.Media.Color.FromRgb(246, 244, 240), 0.14);
+            var surfaceHigh = Mix(surface, black, 0.075);
+            var tileHover = Mix(surface, black, 0.165);
+            var outline = System.Windows.Media.Color.FromArgb(62, seed.R > 40 ? (byte)(seed.R / 3) : (byte)28, seed.G > 40 ? (byte)(seed.G / 3) : (byte)27, seed.B > 40 ? (byte)(seed.B / 3) : (byte)31);
+            var onSurface = Mix(black, seed, 0.14);
+            var accent = Mix(seed, System.Windows.Media.Color.FromRgb(64, 90, 170), 0.55);
             return new MaterialPalette(surface, surfaceHigh, tileHover, outline, onSurface, accent);
         }
         else
         {
-            // Authentic high-contrast M3 dark tonal ladder matching crisp matte pill docks:
-            // SurfaceContainer ~#141518 -> Tile ~#262629 -> Hover ~#3F3F46 -> crisp subtle rim
-            var baseDark = Mix(seed, System.Windows.Media.Color.FromRgb(20, 21, 24), 0.55);
-            var surfaceHigh = Mix(baseDark, white, 0.085);
-            var tileHover = Mix(baseDark, white, 0.205);
-            var outline = System.Windows.Media.Color.FromArgb(88, 215, 218, 226);
-            var onSurface = System.Windows.Media.Color.FromRgb(236, 238, 242);
+            // Distinct tonal ladder for both Obsidian black (#16171B) and Slate gray (#353840)
+            double lum = (0.299 * seed.R + 0.587 * seed.G + 0.114 * seed.B) / 255.0;
+            var baseDark = lum < 0.14
+                ? Mix(seed, System.Windows.Media.Color.FromRgb(20, 21, 24), 0.55)
+                : Mix(seed, System.Windows.Media.Color.FromRgb(28, 30, 35), 0.18);
+            var surfaceHigh = Mix(baseDark, white, lum < 0.14 ? 0.085 : 0.105);
+            var tileHover = Mix(baseDark, white, lum < 0.14 ? 0.205 : 0.235);
+            var outline = System.Windows.Media.Color.FromArgb(88, 220, 223, 230);
+            var onSurface = System.Windows.Media.Color.FromRgb(240, 242, 246);
             var accent = Mix(seed, System.Windows.Media.Color.FromRgb(168, 199, 250), 0.72);
             return new MaterialPalette(baseDark, surfaceHigh, tileHover, outline, onSurface, accent);
         }

@@ -357,7 +357,7 @@ public partial class ExpandedFolderWindow : Window
         double imgSide = isSymbolGlyph ? 34 : 44;
         var img = new Image
         {
-            Source = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 128, _folder.MonochromeIcons, monoTint),
+            Source = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 256, _folder.MonochromeIcons, monoTint),
             Width = imgSide,
             Height = imgSide,
             Stretch = Stretch.Uniform,

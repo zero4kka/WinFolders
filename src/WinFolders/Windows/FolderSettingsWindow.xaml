@@ -95,7 +95,7 @@
                                 CornerRadius="13"
                                 Background="#1AFFFFFF"
                                 Padding="3"
-                                Margin="0,0,0,12">
+                                Margin="0,0,0,8">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -118,6 +118,23 @@
                                         Click="StyleMaterial_Click"/>
                             </Grid>
                         </Border>
+
+                        <!-- Quick 4 Material You tonal palettes (visible when Material You is active) -->
+                        <Grid x:Name="MaterialPalettesBar" Margin="0,0,0,12" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="5"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="5"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="5"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="M3BlackBtn" Grid.Column="0" Content="Чёрный" Height="26" FontSize="11" Click="M3Black_Click"/>
+                            <Button x:Name="M3GrayBtn" Grid.Column="2" Content="Серый" Height="26" FontSize="11" Click="M3Gray_Click"/>
+                            <Button x:Name="M3BeigeBtn" Grid.Column="4" Content="Бежевый" Height="26" FontSize="11" Click="M3Beige_Click"/>
+                            <Button x:Name="M3SageBtn" Grid.Column="6" Content="Шалфей" Height="26" FontSize="11" Click="M3Sage_Click"/>
+                        </Grid>
 
                         <!-- Grid presets + custom steppers -->
                         <Grid Margin="0,0,0,8">

@@ -175,13 +175,33 @@ public static class IconExtractor
             string normalized = AppLauncher.NormalizeTargetPath(path);
             string expanded = Environment.ExpandEnvironmentVariables(normalized).Trim('"');
 
-            // 1. Direct PNG/JPG/BMP image files
+            // 1. Direct PNG/JPG/BMP/ICO image files (always decode largest frame, e.g. 256x256 PNG-in-ICO!)
             if (File.Exists(expanded))
             {
                 string ext = Path.GetExtension(expanded).ToLowerInvariant();
                 if (ext is ".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp")
                 {
                     return LoadImageFile(expanded, size);
+                }
+                if (ext == ".ico")
+                {
+                    ImageSource? icoImg = LoadLargestIcoFrame(expanded);
+                    if (icoImg != null) return icoImg;
+                }
+            }
+
+            // 1b. Windows .url Internet shortcuts (Steam games like Frostpunk, PUKEY GODDESS, etc.):
+            //     Read IconFile=... directly to grab the crisp native 256x256 ICO frame instead of blurry Shell thumbs!
+            if (File.Exists(expanded) && Path.GetExtension(expanded).Equals(".url", StringComparison.OrdinalIgnoreCase))
+            {
+                string? urlIconFile = TryReadUrlShortcutIconFile(expanded);
+                if (!string.IsNullOrEmpty(urlIconFile) && File.Exists(urlIconFile))
+                {
+                    if (Path.GetExtension(urlIconFile).Equals(".ico", StringComparison.OrdinalIgnoreCase))
+                    {
+                        ImageSource? icoImg = LoadLargestIcoFrame(urlIconFile);
+                        if (icoImg != null) return icoImg;
+                    }
                 }
             }
 
@@ -203,6 +223,66 @@ public static class IconExtractor
 
             // 4. Fallback to SHGetFileInfo
             return ExtractViaSHGetFileInfo(expanded);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string? TryReadUrlShortcutIconFile(string urlFilePath)
+    {
+        try
+        {
+            foreach (string line in File.ReadLines(urlFilePath))
+            {
+                if (line.StartsWith("IconFile=", StringComparison.OrdinalIgnoreCase))
+                {
+                    string val = line["IconFile=".Length..].Trim().Trim('"');
+                    return Environment.ExpandEnvironmentVariables(val);
+                }
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    private static ImageSource? LoadLargestIcoFrame(string icoPath)
+    {
+        try
+        {
+            byte[] bytes = File.ReadAllBytes(icoPath);
+            using var ms = new MemoryStream(bytes);
+            var decoder = new IconBitmapDecoder(ms, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            BitmapFrame? best = decoder.Frames
+                .OrderByDescending(f => f.PixelWidth * f.PixelHeight)
+                .ThenByDescending(f => f.Format.BitsPerPixel)
+                .FirstOrDefault();
+            if (best == null) return null;
+
+            // Smoothly normalize huge 512px+ ICO frames down to crisp 256px using Fant/HighQuality resampling
+            // so WPF never hits shimmering/aliasing when displaying on 56-90 DIP desktop tiles.
+            if (best.PixelWidth > 256 || best.PixelHeight > 256)
+            {
+                double scale = 256.0 / Math.Max(best.PixelWidth, best.PixelHeight);
+                var dv = new DrawingVisual();
+                RenderOptions.SetBitmapScalingMode(dv, BitmapScalingMode.HighQuality);
+                using (var dc = dv.RenderOpen())
+                {
+                    dc.DrawImage(best, new Rect(0, 0, Math.Round(best.PixelWidth * scale), Math.Round(best.PixelHeight * scale)));
+                }
+                var rtb = new RenderTargetBitmap(
+                    Math.Max(1, (int)Math.Round(best.PixelWidth * scale)),
+                    Math.Max(1, (int)Math.Round(best.PixelHeight * scale)),
+                    96, 96, PixelFormats.Pbgra32);
+                rtb.Render(dv);
+                rtb.Freeze();
+                return rtb;
+            }
+
+            var wb = new WriteableBitmap(best);
+            wb.Freeze();
+            return wb;
         }
         catch
         {
