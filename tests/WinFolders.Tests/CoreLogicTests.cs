@@ -391,4 +391,26 @@ public class CoreLogicTests
             System.Globalization.CultureInfo.CurrentCulture = prevCulture;
         }
     }
+
+    [Fact]
+    public void FolderModel_MaterialYouPaletteDerivesTonalColorsAndCopiesFlag()
+    {
+        var dark = new FolderModel { BackgroundHex = "#16171B", MaterialYouStyle = true };
+        var darkPal = dark.GetMaterialPalette();
+        // Elevated tiles and hover pills must strictly brighten over the dark surface container
+        Assert.True(darkPal.SurfaceContainerHigh.R > darkPal.SurfaceContainer.R);
+        Assert.True(darkPal.TileHover.R > darkPal.SurfaceContainerHigh.R);
+        Assert.True(darkPal.OnSurface.R > 200);
+
+        var light = new FolderModel { BackgroundHex = "#F5F7FA", MaterialYouStyle = true };
+        var lightPal = light.GetMaterialPalette();
+        // Elevated tiles darken softly over light surface container
+        Assert.True(lightPal.SurfaceContainerHigh.R < lightPal.SurfaceContainer.R);
+        Assert.True(lightPal.TileHover.R < lightPal.SurfaceContainerHigh.R);
+        Assert.True(lightPal.OnSurface.R < 60);
+
+        var target = new FolderModel { MaterialYouStyle = false };
+        target.CopyStyleFrom(dark);
+        Assert.True(target.MaterialYouStyle);
+    }
 }

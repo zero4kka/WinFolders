@@ -16,27 +16,33 @@ public static class ThemeMenuHelper
     public static void ApplyFolderTheme(ContextMenu menu, FolderModel folder)
     {
         bool isLight = folder.IsLightTheme();
+        bool isM3 = folder.MaterialYouStyle;
         var baseColor = folder.ParseBackgroundColor();
+        var m3 = folder.GetMaterialPalette();
 
-        var bgBrush = new SolidColorBrush(Color.FromArgb(242, baseColor.R, baseColor.G, baseColor.B));
+        var bgBrush = isM3
+            ? new SolidColorBrush(Color.FromArgb(248, m3.SurfaceContainer.R, m3.SurfaceContainer.G, m3.SurfaceContainer.B))
+            : new SolidColorBrush(Color.FromArgb(242, baseColor.R, baseColor.G, baseColor.B));
         bgBrush.Freeze();
 
-        var borderBrush = new SolidColorBrush(isLight
-            ? Color.FromArgb(62, 15, 23, 42)
-            : Color.FromArgb(52, 255, 255, 255));
+        var borderBrush = isM3
+            ? new SolidColorBrush(m3.OutlineVariant)
+            : new SolidColorBrush(isLight
+                ? Color.FromArgb(62, 15, 23, 42)
+                : Color.FromArgb(52, 255, 255, 255));
         borderBrush.Freeze();
 
-        var outerHaloBrush = new SolidColorBrush(Color.FromArgb(45, 0, 0, 0));
+        var outerHaloBrush = new SolidColorBrush(Color.FromArgb((byte)(isM3 ? 34 : 45), 0, 0, 0));
         outerHaloBrush.Freeze();
 
-        var textBrush = new SolidColorBrush(isLight
-            ? Color.FromRgb(15, 23, 42)
-            : Color.FromRgb(241, 245, 249));
+        var textBrush = isM3
+            ? new SolidColorBrush(m3.OnSurface)
+            : new SolidColorBrush(isLight ? Color.FromRgb(15, 23, 42) : Color.FromRgb(241, 245, 249));
         textBrush.Freeze();
 
-        var hoverBrush = new SolidColorBrush(isLight
-            ? Color.FromArgb(24, 15, 23, 42)
-            : Color.FromArgb(32, 255, 255, 255));
+        var hoverBrush = isM3
+            ? new SolidColorBrush(m3.TileHover)
+            : new SolidColorBrush(isLight ? Color.FromArgb(24, 15, 23, 42) : Color.FromArgb(32, 255, 255, 255));
         hoverBrush.Freeze();
 
         var sepBrush = new SolidColorBrush(isLight
@@ -44,7 +50,9 @@ public static class ThemeMenuHelper
             : Color.FromArgb(28, 255, 255, 255));
         sepBrush.Freeze();
 
-        var accentBrush = new SolidColorBrush(Color.FromRgb(59, 130, 246));
+        var accentBrush = isM3
+            ? new SolidColorBrush(m3.Accent)
+            : new SolidColorBrush(Color.FromRgb(59, 130, 246));
         accentBrush.Freeze();
 
         menu.OverridesDefaultStyle = true;
@@ -52,9 +60,9 @@ public static class ThemeMenuHelper
         menu.Background = System.Windows.Media.Brushes.Transparent;
         menu.BorderThickness = new Thickness(0);
         menu.Padding = new Thickness(0);
-        menu.Template = BuildContextMenuTemplate(bgBrush, borderBrush, outerHaloBrush);
+        menu.Template = BuildContextMenuTemplate(bgBrush, borderBrush, outerHaloBrush, isM3 ? 18 : 14);
 
-        var itemStyle = BuildMenuItemStyle(textBrush, hoverBrush, accentBrush);
+        var itemStyle = BuildMenuItemStyle(textBrush, hoverBrush, accentBrush, isM3 ? 11 : 8);
         var sepStyle = BuildSeparatorStyle(sepBrush);
 
         foreach (object? obj in menu.Items)
@@ -73,19 +81,20 @@ public static class ThemeMenuHelper
     private static ControlTemplate BuildContextMenuTemplate(
         SolidColorBrush bgBrush,
         SolidColorBrush borderBrush,
-        SolidColorBrush outerHaloBrush)
+        SolidColorBrush outerHaloBrush,
+        double radius)
     {
         var template = new ControlTemplate(typeof(ContextMenu));
 
         // Lightweight vector halo instead of software DropShadowEffect (instant response on 4K displays)
         var halo = new FrameworkElementFactory(typeof(Border));
-        halo.SetValue(Border.CornerRadiusProperty, new CornerRadius(15));
+        halo.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius + 1));
         halo.SetValue(Border.BorderBrushProperty, outerHaloBrush);
         halo.SetValue(Border.BorderThicknessProperty, new Thickness(1));
         halo.SetValue(Border.BackgroundProperty, System.Windows.Media.Brushes.Transparent);
 
         var card = new FrameworkElementFactory(typeof(Border));
-        card.SetValue(Border.CornerRadiusProperty, new CornerRadius(14));
+        card.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius));
         card.SetValue(Border.BackgroundProperty, bgBrush);
         card.SetValue(Border.BorderBrushProperty, borderBrush);
         card.SetValue(Border.BorderThicknessProperty, new Thickness(1));
@@ -100,7 +109,7 @@ public static class ThemeMenuHelper
         return template;
     }
 
-    private static Style BuildMenuItemStyle(SolidColorBrush textBrush, SolidColorBrush hoverBrush, SolidColorBrush accentBrush)
+    private static Style BuildMenuItemStyle(SolidColorBrush textBrush, SolidColorBrush hoverBrush, SolidColorBrush accentBrush, double itemRadius)
     {
         var style = new Style(typeof(MenuItem));
         style.Setters.Add(new Setter(FrameworkElement.OverridesDefaultStyleProperty, true));
@@ -113,7 +122,7 @@ public static class ThemeMenuHelper
 
         var border = new FrameworkElementFactory(typeof(Border));
         border.Name = "ItemBd";
-        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(itemRadius));
         border.SetValue(Border.BackgroundProperty, System.Windows.Media.Brushes.Transparent);
         border.SetValue(Border.PaddingProperty, new Thickness(10, 7, 12, 7));
         border.SetValue(Border.MarginProperty, new Thickness(0, 1, 0, 1));

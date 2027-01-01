@@ -15,6 +15,14 @@ public class AppConfig
     public List<FolderModel> Folders { get; set; } = [];
 }
 
+public readonly record struct MaterialPalette(
+    System.Windows.Media.Color SurfaceContainer,
+    System.Windows.Media.Color SurfaceContainerHigh,
+    System.Windows.Media.Color TileHover,
+    System.Windows.Media.Color OutlineVariant,
+    System.Windows.Media.Color OnSurface,
+    System.Windows.Media.Color Accent);
+
 public class FolderModel
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
@@ -59,6 +67,7 @@ public class FolderModel
     }
 
     public bool LiquidGlassEnabled { get; set; } = true;
+    public bool MaterialYouStyle { get; set; } = false;
     public double LiquidGlassRefraction { get; set; } = 20.0;
     public double LiquidGlassBlur { get; set; } = 3.0;
     public double LiquidGlassRim { get; set; } = 0.85;
@@ -84,6 +93,7 @@ public class FolderModel
         BackgroundOpacity = source.BackgroundOpacity;
         ShowRimAndBorder = source.ShowRimAndBorder;
         LiquidGlassEnabled = source.LiquidGlassEnabled;
+        MaterialYouStyle = source.MaterialYouStyle;
         LiquidGlassRefraction = source.LiquidGlassRefraction;
         LiquidGlassBlur = source.LiquidGlassBlur;
         LiquidGlassRim = source.LiquidGlassRim;
@@ -118,6 +128,46 @@ public class FolderModel
         var c = ParseBackgroundColor();
         double luminance = (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) / 255.0;
         return luminance > 0.62;
+    }
+
+    /// <summary>
+    /// Computes a harmonious Material 3 / Material You tonal palette derived directly from BackgroundHex.
+    /// </summary>
+    public MaterialPalette GetMaterialPalette()
+    {
+        var seed = ParseBackgroundColor();
+        bool isLight = IsLightTheme();
+
+        static System.Windows.Media.Color Mix(System.Windows.Media.Color a, System.Windows.Media.Color b, double t) =>
+            System.Windows.Media.Color.FromRgb(
+                (byte)Math.Round(a.R + (b.R - a.R) * t),
+                (byte)Math.Round(a.G + (b.G - a.G) * t),
+                (byte)Math.Round(a.B + (b.B - a.B) * t));
+
+        var white = System.Windows.Media.Color.FromRgb(255, 255, 255);
+        var black = System.Windows.Media.Color.FromRgb(0, 0, 0);
+
+        if (isLight)
+        {
+            var surface = Mix(seed, System.Windows.Media.Color.FromRgb(243, 244, 248), 0.35);
+            var surfaceHigh = Mix(surface, black, 0.06);
+            var tileHover = Mix(surface, black, 0.14);
+            var outline = System.Windows.Media.Color.FromArgb(46, 28, 27, 31);
+            var onSurface = System.Windows.Media.Color.FromRgb(28, 27, 31);
+            var accent = Mix(seed, System.Windows.Media.Color.FromRgb(64, 90, 170), 0.65);
+            return new MaterialPalette(surface, surfaceHigh, tileHover, outline, onSurface, accent);
+        }
+        else
+        {
+            // Dark M3 tonal ladder: matte neutral-tinted surface container -> elevated squircle -> bright tonal pill
+            var baseDark = Mix(seed, System.Windows.Media.Color.FromRgb(20, 21, 25), 0.42);
+            var surfaceHigh = Mix(baseDark, white, 0.075);
+            var tileHover = Mix(baseDark, white, 0.21);
+            var outline = System.Windows.Media.Color.FromArgb(52, 230, 225, 229);
+            var onSurface = System.Windows.Media.Color.FromRgb(232, 230, 235);
+            var accent = Mix(seed, System.Windows.Media.Color.FromRgb(168, 199, 250), 0.72);
+            return new MaterialPalette(baseDark, surfaceHigh, tileHover, outline, onSurface, accent);
+        }
     }
 }
 

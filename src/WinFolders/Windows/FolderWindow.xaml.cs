@@ -27,6 +27,7 @@ public partial class FolderWindow : Window
     private bool _isDragging;
     public bool IsDraggingWindow => _isDragging;
     public bool IsLiquidGlassPaused => _isLiquidGlassPaused;
+    public bool UsesLiquidGlass => Folder.LiquidGlassEnabled && !Folder.MaterialYouStyle;
     private bool _isApplyingLayout;
     private bool _layoutQueued;
     private string? _lastMenuThemeHex;
@@ -132,6 +133,20 @@ public partial class FolderWindow : Window
         var expandItem = new MenuItem { Header = LocalizationService.T("Развернуть папку", "Expand folder") };
         expandItem.Click += (_, _) => OpenExpanded();
 
+        var m3Item = new MenuItem
+        {
+            Header = "Material You (Material 3)",
+            IsCheckable = true,
+            IsChecked = Folder.MaterialYouStyle
+        };
+        m3Item.Click += (_, _) =>
+        {
+            Folder.MaterialYouStyle = m3Item.IsChecked;
+            _app.SaveConfig();
+            ApplyVisualsAndLayout();
+            _app.NotifyFolderStyleChanged(Folder.Id);
+        };
+
         var snapItem = new MenuItem
         {
             Header = LocalizationService.T("Выравнивать по сетке Windows", "Snap to Windows grid"),
@@ -166,6 +181,7 @@ public partial class FolderWindow : Window
 
         menu.Opened += (_, _) =>
         {
+            m3Item.IsChecked = Folder.MaterialYouStyle;
             lockItem.IsChecked = _app.Config.LockPositions;
             snapItem.IsChecked = _app.Config.SnapToWindowsGrid;
         };
@@ -177,6 +193,7 @@ public partial class FolderWindow : Window
         menu.Items.Add(addItem);
         menu.Items.Add(expandItem);
         menu.Items.Add(new Separator());
+        menu.Items.Add(m3Item);
         menu.Items.Add(snapItem);
         menu.Items.Add(lockItem);
         menu.Items.Add(new Separator());
@@ -233,9 +250,23 @@ public partial class FolderWindow : Window
             DropOverlay.CornerRadius = new CornerRadius(effectiveRadius);
 
             bool isLight = Folder.IsLightTheme();
+            bool isM3 = Folder.MaterialYouStyle;
             UpdateLiquidGlassState(targetW, targetH, effectiveRadius, baseColor, opacity, isLight);
 
-            if (Folder.LiquidGlassEnabled && _hasCapturedGlassFrame)
+            if (isM3)
+            {
+                var m3 = Folder.GetMaterialPalette();
+                byte m3Alpha = (byte)Math.Round(Math.Clamp(opacity, 0.18, 1.0) * 255);
+                var m3Bg = new SolidColorBrush(Color.FromArgb(Math.Max((byte)1, m3Alpha), m3.SurfaceContainer.R, m3.SurfaceContainer.G, m3.SurfaceContainer.B));
+                m3Bg.Freeze();
+                RootBorder.Background = m3Bg;
+
+                var m3Border = new SolidColorBrush(m3.OutlineVariant);
+                m3Border.Freeze();
+                RootBorder.BorderThickness = new Thickness(1);
+                RootBorder.BorderBrush = m3Border;
+            }
+            else if (Folder.LiquidGlassEnabled && _hasCapturedGlassFrame)
             {
                 var hitOnly = new SolidColorBrush(Color.FromArgb(1, baseColor.R, baseColor.G, baseColor.B));
                 hitOnly.Freeze();
@@ -259,17 +290,20 @@ public partial class FolderWindow : Window
 
             TitleText.Visibility = Folder.ShowFolderTitle ? Visibility.Visible : Visibility.Collapsed;
             TitleText.Text = Folder.Name;
-            var titleBrush = new SolidColorBrush(isLight
-                ? Color.FromArgb(230, 15, 23, 42)
-                : Color.FromArgb(235, 255, 255, 255));
+            var titleBrush = isM3
+                ? new SolidColorBrush(Folder.GetMaterialPalette().OnSurface)
+                : new SolidColorBrush(isLight
+                    ? Color.FromArgb(230, 15, 23, 42)
+                    : Color.FromArgb(235, 255, 255, 255));
             titleBrush.Freeze();
             TitleText.Foreground = titleBrush;
 
+            string menuThemeKey = $"{Folder.BackgroundHex}|{(isM3 ? "m3" : "glass")}";
             if (RootBorder.ContextMenu != null &&
                 !RootBorder.ContextMenu.IsOpen &&
-                !string.Equals(_lastMenuThemeHex, Folder.BackgroundHex, StringComparison.OrdinalIgnoreCase))
+                !string.Equals(_lastMenuThemeHex, menuThemeKey, StringComparison.OrdinalIgnoreCase))
             {
-                _lastMenuThemeHex = Folder.BackgroundHex;
+                _lastMenuThemeHex = menuThemeKey;
                 ThemeMenuHelper.ApplyFolderTheme(RootBorder.ContextMenu, Folder);
             }
 
@@ -289,7 +323,7 @@ public partial class FolderWindow : Window
         double opacity,
         bool isLight)
     {
-        if (!Folder.LiquidGlassEnabled)
+        if (!UsesLiquidGlass)
         {
             StopLiquidGlass();
             return;
@@ -325,7 +359,7 @@ public partial class FolderWindow : Window
         if (_isLiquidGlassPaused == paused) return;
         _isLiquidGlassPaused = paused;
 
-        if (!paused && Folder.LiquidGlassEnabled && IsLoaded)
+        if (!paused && UsesLiquidGlass && IsLoaded)
         {
             CaptureLiquidGlassFrame();
         }
@@ -336,13 +370,13 @@ public partial class FolderWindow : Window
     /// </summary>
     public void OnSharedLiquidGlassTick()
     {
-        if (_isLiquidGlassPaused || !Folder.LiquidGlassEnabled) return;
+        if (_isLiquidGlassPaused || !UsesLiquidGlass) return;
         CaptureLiquidGlassFrame();
     }
 
     public void CaptureLiquidGlassFrame()
     {
-        if (!Folder.LiquidGlassEnabled || _capturer == null || !IsVisible) return;
+        if (!UsesLiquidGlass || _capturer == null || !IsVisible) return;
 
         if (_capturer.CaptureBehindWindow(this) && _capturer.Bitmap != null)
         {
@@ -528,7 +562,9 @@ public partial class FolderWindow : Window
     }
 
     private Color GetMonochromeTint(bool isLight) =>
-        isLight ? Color.FromRgb(24, 24, 28) : Color.FromRgb(236, 238, 242);
+        Folder.MaterialYouStyle
+            ? Folder.GetMaterialPalette().OnSurface
+            : (isLight ? Color.FromRgb(24, 24, 28) : Color.FromRgb(236, 238, 242));
 
     private Border CreateLargeTile(ShortcutItem item, bool isLight)
     {
@@ -553,7 +589,7 @@ public partial class FolderWindow : Window
         };
         RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
 
-        bool showInnerBorder = Folder.ShowTileBackground && !(useMono && isStrip);
+        bool showInnerBorder = Folder.ShowTileBackground && !Folder.MaterialYouStyle && !(useMono && isStrip);
         var scale = new ScaleTransform(1.0, 1.0);
         var visualBorder = new Border
         {
@@ -829,6 +865,17 @@ public partial class FolderWindow : Window
 
     private SolidColorBrush BuildTileBrush(bool isLight, bool hovered)
     {
+        if (Folder.MaterialYouStyle)
+        {
+            var m3 = Folder.GetMaterialPalette();
+            if (!Folder.ShowTileBackground && !hovered)
+                return System.Windows.Media.Brushes.Transparent;
+            var c = hovered ? m3.TileHover : m3.SurfaceContainerHigh;
+            var m3Brush = new SolidColorBrush(c);
+            m3Brush.Freeze();
+            return m3Brush;
+        }
+
         if (!Folder.ShowTileBackground)
         {
             if (!hovered) return System.Windows.Media.Brushes.Transparent;

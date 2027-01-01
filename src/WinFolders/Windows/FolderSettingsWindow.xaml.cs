@@ -22,7 +22,7 @@ public partial class FolderSettingsWindow : Window
     private bool _isInitializing = true;
 
     public string FolderId => _folder.Id;
-    public bool UsesLiquidGlass => _folder.LiquidGlassEnabled && IsVisible;
+    public bool UsesLiquidGlass => _folder.LiquidGlassEnabled && !_folder.MaterialYouStyle && IsVisible;
     public bool IsDraggingWindow => _isDragging;
 
     private readonly ObservableCollection<ItemRowViewModel> _itemRows = [];
@@ -84,6 +84,8 @@ public partial class FolderSettingsWindow : Window
     public void ApplyLocalization()
     {
         Title = LocalizationService.T("Настройки папки", "Folder Settings");
+        StyleGlassBtn.Content = LocalizationService.T("Стекло", "Glass");
+        StyleMaterialBtn.Content = "Material You";
         NameBox.ToolTip = LocalizationService.T("Нажмите, чтобы переименовать папку", "Click to rename folder");
         NewFolderBtn.Content = LocalizationService.T("+ Папка", "+ Folder");
         NewFolderBtn.ToolTip = LocalizationService.T("Создать ещё одну папку на рабочем столе", "Create another desktop folder");
@@ -139,7 +141,7 @@ public partial class FolderSettingsWindow : Window
 
     private void UpdateLiquidGlassState()
     {
-        if (!_folder.LiquidGlassEnabled)
+        if (!_folder.LiquidGlassEnabled || _folder.MaterialYouStyle)
         {
             StopLiquidGlass();
             return;
@@ -248,13 +250,21 @@ public partial class FolderSettingsWindow : Window
     private void ApplyFolderThemeToSettings()
     {
         bool isLight = _folder.IsLightTheme();
+        bool isM3 = _folder.MaterialYouStyle;
         var baseColor = _folder.ParseBackgroundColor();
+        var m3 = _folder.GetMaterialPalette();
 
         double r = Math.Clamp(_folder.CornerRadius, 12, 28);
         RootBorder.CornerRadius = new CornerRadius(r);
         UpdateLiquidGlassState();
 
-        if (_folder.LiquidGlassEnabled && _hasCapturedGlassFrame)
+        if (isM3)
+        {
+            RootBorder.Background = new SolidColorBrush(Color.FromArgb(245, m3.SurfaceContainer.R, m3.SurfaceContainer.G, m3.SurfaceContainer.B));
+            RootBorder.BorderThickness = new Thickness(1);
+            RootBorder.BorderBrush = new SolidColorBrush(m3.OutlineVariant);
+        }
+        else if (_folder.LiquidGlassEnabled && _hasCapturedGlassFrame)
         {
             var hitOnly = new SolidColorBrush(Color.FromArgb(1, baseColor.R, baseColor.G, baseColor.B));
             hitOnly.Freeze();
@@ -273,7 +283,18 @@ public partial class FolderSettingsWindow : Window
                 : Color.FromArgb(50, 255, 255, 255));
         }
 
-        var primaryText = new SolidColorBrush(isLight ? Color.FromRgb(15, 23, 42) : Color.FromRgb(243, 244, 246));
+        StyleSwitcherTrack.Background = isM3
+            ? new SolidColorBrush(m3.SurfaceContainerHigh)
+            : new SolidColorBrush(isLight ? Color.FromArgb(22, 15, 23, 42) : Color.FromArgb(26, 255, 255, 255));
+
+        StyleMinimalButton(StyleGlassBtn, isLight, accent: !isM3, m3Palette: isM3 ? m3 : null, radius: 10);
+        StyleMinimalButton(StyleMaterialBtn, isLight, accent: isM3, m3Palette: isM3 ? m3 : null, radius: 10);
+
+        GlassModeSection.Visibility = isM3 ? Visibility.Collapsed : Visibility.Visible;
+
+        var primaryText = isM3
+            ? new SolidColorBrush(m3.OnSurface)
+            : new SolidColorBrush(isLight ? Color.FromRgb(15, 23, 42) : Color.FromRgb(243, 244, 246));
         var secondaryText = new SolidColorBrush(isLight ? Color.FromArgb(195, 30, 41, 59) : Color.FromArgb(208, 226, 232, 240));
         var dividerBrush = new SolidColorBrush(isLight ? Color.FromArgb(32, 15, 23, 42) : Color.FromArgb(30, 255, 255, 255));
 
@@ -296,8 +317,10 @@ public partial class FolderSettingsWindow : Window
         Divider1.Background = dividerBrush;
         Divider2.Background = dividerBrush;
 
-        ListContainer.Background = new SolidColorBrush(isLight ? Color.FromArgb(22, 0, 0, 0) : Color.FromArgb(38, 0, 0, 0));
-        ListContainer.BorderBrush = dividerBrush;
+        ListContainer.Background = isM3
+            ? new SolidColorBrush(m3.SurfaceContainerHigh)
+            : new SolidColorBrush(isLight ? Color.FromArgb(22, 0, 0, 0) : Color.FromArgb(38, 0, 0, 0));
+        ListContainer.BorderBrush = isM3 ? new SolidColorBrush(m3.OutlineVariant) : dividerBrush;
         ItemsListBox.Foreground = primaryText;
 
         System.Windows.Controls.Button[] buttons =
@@ -306,20 +329,47 @@ public partial class FolderSettingsWindow : Window
             ColMinusBtn, ColPlusBtn, RowMinusBtn, RowPlusBtn, ApplyAllBtn,
             AddFileBtn, AddDirBtn, EditItemBtn, UpBtn, DownBtn, RemoveBtn
         ];
-        foreach (var b in buttons) StyleMinimalButton(b, isLight, accent: b == NewFolderBtn);
+        foreach (var b in buttons) StyleMinimalButton(b, isLight, accent: b == NewFolderBtn, m3Palette: isM3 ? m3 : null, radius: isM3 ? 11 : 8);
     }
 
-    private static void StyleMinimalButton(System.Windows.Controls.Button btn, bool isLight, bool accent = false)
+    private static void StyleMinimalButton(
+        System.Windows.Controls.Button btn,
+        bool isLight,
+        bool accent = false,
+        MaterialPalette? m3Palette = null,
+        double radius = 8)
     {
-        var normalBg = accent
-            ? new SolidColorBrush(Color.FromArgb(225, 37, 99, 235))
-            : new SolidColorBrush(isLight ? Color.FromArgb(26, 15, 23, 42) : Color.FromArgb(28, 255, 255, 255));
-        var hoverBg = accent
-            ? new SolidColorBrush(Color.FromArgb(250, 59, 130, 246))
-            : new SolidColorBrush(isLight ? Color.FromArgb(46, 15, 23, 42) : Color.FromArgb(52, 255, 255, 255));
-        var fg = accent
-            ? System.Windows.Media.Brushes.White
-            : new SolidColorBrush(isLight ? Color.FromRgb(15, 23, 42) : Color.FromRgb(243, 244, 246));
+        SolidColorBrush normalBg;
+        SolidColorBrush hoverBg;
+        SolidColorBrush fg;
+
+        if (m3Palette is { } m3)
+        {
+            if (accent)
+            {
+                normalBg = new SolidColorBrush(m3.Accent);
+                hoverBg = new SolidColorBrush(Color.FromArgb(230, m3.Accent.R, m3.Accent.G, m3.Accent.B));
+                fg = new SolidColorBrush(isLight ? Colors.White : Color.FromRgb(18, 22, 32));
+            }
+            else
+            {
+                normalBg = new SolidColorBrush(m3.SurfaceContainerHigh);
+                hoverBg = new SolidColorBrush(m3.TileHover);
+                fg = new SolidColorBrush(m3.OnSurface);
+            }
+        }
+        else
+        {
+            normalBg = accent
+                ? new SolidColorBrush(Color.FromArgb(225, 37, 99, 235))
+                : new SolidColorBrush(isLight ? Color.FromArgb(26, 15, 23, 42) : Color.FromArgb(28, 255, 255, 255));
+            hoverBg = accent
+                ? new SolidColorBrush(Color.FromArgb(250, 59, 130, 246))
+                : new SolidColorBrush(isLight ? Color.FromArgb(46, 15, 23, 42) : Color.FromArgb(52, 255, 255, 255));
+            fg = accent
+                ? System.Windows.Media.Brushes.White
+                : new SolidColorBrush(isLight ? Color.FromRgb(15, 23, 42) : Color.FromRgb(243, 244, 246));
+        }
 
         btn.Background = normalBg;
         btn.Foreground = fg;
@@ -329,7 +379,7 @@ public partial class FolderSettingsWindow : Window
         var template = new ControlTemplate(typeof(System.Windows.Controls.Button));
         var bd = new FrameworkElementFactory(typeof(Border));
         bd.Name = "Bd";
-        bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
+        bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius));
         bd.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(System.Windows.Controls.Control.BackgroundProperty));
         bd.SetValue(Border.PaddingProperty, new TemplateBindingExtension(System.Windows.Controls.Control.PaddingProperty));
         var cp = new FrameworkElementFactory(typeof(ContentPresenter));
@@ -509,6 +559,26 @@ public partial class FolderSettingsWindow : Window
                 if (_folder.LiquidGlassEnabled) CaptureGlassFrame();
             }
         }
+    }
+
+    private void StyleGlass_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_folder.MaterialYouStyle) return;
+        _folder.MaterialYouStyle = false;
+        _folderWindow.ApplyVisualsAndLayout();
+        ApplyFolderThemeToSettings();
+        RefreshItemsList(ItemsListBox.SelectedIndex);
+        _app.SaveConfig();
+    }
+
+    private void StyleMaterial_Click(object sender, RoutedEventArgs e)
+    {
+        if (_folder.MaterialYouStyle) return;
+        _folder.MaterialYouStyle = true;
+        _folderWindow.ApplyVisualsAndLayout();
+        ApplyFolderThemeToSettings();
+        RefreshItemsList(ItemsListBox.SelectedIndex);
+        _app.SaveConfig();
     }
 
     private void ApplyAll_Click(object sender, RoutedEventArgs e)
@@ -697,7 +767,9 @@ public partial class FolderSettingsWindow : Window
             Model.CustomIconPath,
             48,
             _folder.MonochromeIcons,
-            _folder.IsLightTheme() ? Color.FromRgb(24, 24, 28) : Color.FromRgb(236, 238, 242));
+            _folder.MaterialYouStyle
+                ? _folder.GetMaterialPalette().OnSurface
+                : (_folder.IsLightTheme() ? Color.FromRgb(24, 24, 28) : Color.FromRgb(236, 238, 242)));
 
         public ItemRowViewModel(ShortcutItem model, FolderModel folder)
         {

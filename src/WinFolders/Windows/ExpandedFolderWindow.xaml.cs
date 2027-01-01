@@ -43,7 +43,7 @@ public partial class ExpandedFolderWindow : Window
         SourceInitialized += (_, _) =>
         {
             DesktopWindowHelper.HideFromAltTab(this);
-            if (_folder.LiquidGlassEnabled)
+            if (_folder.LiquidGlassEnabled && !_folder.MaterialYouStyle)
             {
                 LiveBackdropCapturer.SetExcludeFromCapture(this, true);
                 _liveCapturer = new LiveBackdropCapturer();
@@ -67,7 +67,7 @@ public partial class ExpandedFolderWindow : Window
 
     public void OnSharedLiquidGlassTick()
     {
-        if (!_liveCaptureReady || _closing || !_folder.LiquidGlassEnabled || _liveCapturer == null || !IsVisible)
+        if (!_liveCaptureReady || _closing || !_folder.LiquidGlassEnabled || _folder.MaterialYouStyle || _liveCapturer == null || !IsVisible)
             return;
 
         if (_liveCapturer.CaptureBehindWindow(this, insetDip: 2) && _liveCapturer.Bitmap != null)
@@ -120,6 +120,13 @@ public partial class ExpandedFolderWindow : Window
 
     private void CaptureBackdropBeforeShow()
     {
+        if (_folder.MaterialYouStyle)
+        {
+            BackdropCanvas.Visibility = Visibility.Collapsed;
+            LiquidGlassBackdrop.Visibility = Visibility.Collapsed;
+            return;
+        }
+
         var dpi = VisualTreeHelper.GetDpi(_ownerFolderWindow);
 
         if (_folder.LiquidGlassEnabled)
@@ -225,7 +232,15 @@ public partial class ExpandedFolderWindow : Window
 
         RootBorder.CornerRadius = new CornerRadius(r);
 
-        if (_folder.LiquidGlassEnabled && LiquidGlassBackdrop.Visibility == Visibility.Visible)
+        if (_folder.MaterialYouStyle)
+        {
+            var m3 = _folder.GetMaterialPalette();
+            RootBorder.CornerRadius = new CornerRadius(Math.Clamp(_folder.CornerRadius, 16, 36));
+            RootBorder.Background = new SolidColorBrush(Color.FromArgb(245, m3.SurfaceContainer.R, m3.SurfaceContainer.G, m3.SurfaceContainer.B));
+            RootBorder.BorderThickness = new Thickness(1);
+            RootBorder.BorderBrush = new SolidColorBrush(m3.OutlineVariant);
+        }
+        else if (_folder.LiquidGlassEnabled && LiquidGlassBackdrop.Visibility == Visibility.Visible)
         {
             ExpandedGlassShader.Dimensions = new System.Windows.Media.Media3D.Point4D(Math.Max(1, Width - 4), Math.Max(1, Height - 4), r, 0);
             ExpandedGlassShader.TintColor = new System.Windows.Media.Media3D.Point4D(
@@ -325,13 +340,17 @@ public partial class ExpandedFolderWindow : Window
 
     private Border CreateExpandedItemTile(ShortcutItem item, bool isLight, SolidColorBrush textBrush)
     {
+        bool isM3 = _folder.MaterialYouStyle;
+        var m3 = _folder.GetMaterialPalette();
         var normalBg = System.Windows.Media.Brushes.Transparent;
-        var hoverBg = new SolidColorBrush(isLight ? Color.FromArgb(26, 0, 0, 0) : Color.FromArgb(32, 255, 255, 255));
+        var hoverBg = isM3
+            ? new SolidColorBrush(m3.TileHover)
+            : new SolidColorBrush(isLight ? Color.FromArgb(26, 0, 0, 0) : Color.FromArgb(32, 255, 255, 255));
         var dropHighlightBg = new SolidColorBrush(Color.FromArgb(72, 59, 130, 246));
         hoverBg.Freeze();
         dropHighlightBg.Freeze();
 
-        var monoTint = isLight ? Color.FromRgb(24, 24, 28) : Color.FromRgb(236, 238, 242);
+        var monoTint = isM3 ? m3.OnSurface : (isLight ? Color.FromRgb(24, 24, 28) : Color.FromRgb(236, 238, 242));
         var img = new Image
         {
             Source = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 128, _folder.MonochromeIcons, monoTint),
@@ -346,15 +365,17 @@ public partial class ExpandedFolderWindow : Window
         {
             Width = 60,
             Height = 60,
-            CornerRadius = new CornerRadius(16),
+            CornerRadius = new CornerRadius(isM3 ? 18 : 16),
             IsHitTestVisible = false,
             Background = _folder.ShowTileBackground
-                ? new SolidColorBrush(isLight ? Color.FromArgb(30, 0, 0, 0) : Color.FromArgb(32, 255, 255, 255))
+                ? (isM3
+                    ? new SolidColorBrush(m3.SurfaceContainerHigh)
+                    : new SolidColorBrush(isLight ? Color.FromArgb(30, 0, 0, 0) : Color.FromArgb(32, 255, 255, 255)))
                 : System.Windows.Media.Brushes.Transparent,
-            BorderBrush = _folder.ShowTileBackground
+            BorderBrush = _folder.ShowTileBackground && !isM3
                 ? new SolidColorBrush(isLight ? Color.FromArgb(35, 0, 0, 0) : Color.FromArgb(28, 255, 255, 255))
                 : System.Windows.Media.Brushes.Transparent,
-            BorderThickness = new Thickness(_folder.ShowTileBackground ? 1 : 0),
+            BorderThickness = new Thickness(_folder.ShowTileBackground && !isM3 ? 1 : 0),
             Child = img
         };
 

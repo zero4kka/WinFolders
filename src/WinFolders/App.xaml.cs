@@ -356,7 +356,7 @@ public partial class App : System.Windows.Application
 
         foreach (var fw in _folderWindows)
         {
-            if (fw.Folder.LiquidGlassEnabled)
+            if (fw.UsesLiquidGlass)
             {
                 anyActive = true;
                 if (fw.IsDraggingWindow) boostFullRate = true;
@@ -396,7 +396,7 @@ public partial class App : System.Windows.Application
 
         foreach (var fw in _folderWindows)
         {
-            if (fw.Folder.LiquidGlassEnabled)
+            if (fw.UsesLiquidGlass)
             {
                 fw.OnSharedLiquidGlassTick();
             }
@@ -423,7 +423,7 @@ public partial class App : System.Windows.Application
 
         foreach (var fw in _folderWindows)
         {
-            if (!fw.Folder.LiquidGlassEnabled) continue;
+            if (!fw.UsesLiquidGlass) continue;
 
             // Never freeze Liquid Glass while folders are elevated on top of other windows (Ctrl+Alt+Space)
             // or while the user is actively dragging the folder.
@@ -443,7 +443,7 @@ public partial class App : System.Windows.Application
 
     public void UpdateSharedLiquidGlassTimer()
     {
-        bool anyEnabled = Config.Folders.Any(f => f.LiquidGlassEnabled) ||
+        bool anyEnabled = Config.Folders.Any(f => f.LiquidGlassEnabled && !f.MaterialYouStyle) ||
                           _expandedWindows.Count > 0 ||
                           _openSettings.Values.Any(s => s.UsesLiquidGlass);
         if (!anyEnabled)
@@ -554,9 +554,10 @@ public partial class App : System.Windows.Application
             Padding = 10,
             CornerRadius = 44,
             BackgroundHex = "#16171B",
-            BackgroundOpacity = 0.78,
+            BackgroundOpacity = 0.90,
             ShowRimAndBorder = true,
             LiquidGlassEnabled = true,
+            MaterialYouStyle = true,
             LiquidGlassRefraction = 18.0,
             LiquidGlassBlur = 3.2,
             LiquidGlassRim = 0.65,
@@ -593,6 +594,15 @@ public partial class App : System.Windows.Application
         UpdateSharedLiquidGlassTimer();
         SaveConfig();
         RebuildTrayMenu();
+    }
+
+    public void NotifyFolderStyleChanged(string folderId)
+    {
+        if (_openSettings.TryGetValue(folderId, out var sw))
+        {
+            sw.ReloadFromModel();
+        }
+        UpdateSharedLiquidGlassTimer();
     }
 
     public void ApplyStyleToAllFolders(FolderModel source)

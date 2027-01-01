@@ -90,6 +90,35 @@
                 <!-- Minimalist settings body -->
                 <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel>
+                        <!-- One-click Style Switcher: Classic Glass vs Material You (Material 3) -->
+                        <Border x:Name="StyleSwitcherTrack"
+                                CornerRadius="13"
+                                Background="#1AFFFFFF"
+                                Padding="3"
+                                Margin="0,0,0,12">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="4"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="StyleGlassBtn"
+                                        Grid.Column="0"
+                                        Content="Стекло"
+                                        Height="28"
+                                        FontSize="12"
+                                        FontWeight="Medium"
+                                        Click="StyleGlass_Click"/>
+                                <Button x:Name="StyleMaterialBtn"
+                                        Grid.Column="2"
+                                        Content="Material You"
+                                        Height="28"
+                                        FontSize="12"
+                                        FontWeight="Medium"
+                                        Click="StyleMaterial_Click"/>
+                            </Grid>
+                        </Border>
+
                         <!-- Grid presets + custom steppers -->
                         <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
@@ -187,6 +216,7 @@
                             <CheckBox x:Name="SnapGridCheck" Grid.Column="1" Style="{StaticResource PillToggleStyle}" Checked="SnapGridCheck_Changed" Unchecked="SnapGridCheck_Changed"/>
                         </Grid>
 
+                        <StackPanel x:Name="GlassModeSection">
                         <Grid Margin="0,0,0,6">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
@@ -262,6 +292,7 @@
                             <TextBlock x:Name="GlassLabel" Grid.Column="0" Text="Блик и рамка стекла" FontSize="12" VerticalAlignment="Center"/>
                             <CheckBox x:Name="BlurCheck" Grid.Column="1" Style="{StaticResource PillToggleStyle}" Checked="VisualControlChanged" Unchecked="VisualControlChanged"/>
                         </Grid>
+                        </StackPanel>
 
                         <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
