@@ -605,18 +605,31 @@ public partial class FolderWindow : Window
         bool useMono = Folder.MonochromeIcons;
         var monoTint = GetMonochromeTint(isLight);
 
-        double iconMargin = useMono || BuiltInIcons.IsBuiltIn(item.CustomIconPath)
-            ? Math.Max(10, tileSide * 0.26)
+        bool isSymbolGlyph = BuiltInIcons.IsBuiltIn(item.CustomIconPath) ||
+                             (useMono && string.IsNullOrWhiteSpace(item.CustomIconPath) &&
+                              BuiltInIcons.ResolveMaterialSymbolForTarget(item.TargetPath) != null);
+
+        double iconMargin = isSymbolGlyph
+            ? Math.Max(10, tileSide * 0.25)
             : Math.Max(7, tileSide * 0.16);
 
+        var iconSrc = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 128, useMono, monoTint);
         var img = new Image
         {
-            Source = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 128, useMono, monoTint),
+            Source = iconSrc,
             Stretch = Stretch.Uniform,
             Margin = new Thickness(iconMargin),
             IsHitTestVisible = false
         };
         RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+
+        // Give non-symbol square artwork soft rounded corners so it blends cleanly inside squircle tiles
+        if (!isSymbolGlyph)
+        {
+            double drawSide = Math.Max(12, tileSide - iconMargin * 2);
+            double clipRadius = Math.Clamp(drawSide * 0.22, 6, 14);
+            img.Clip = new RectangleGeometry(new Rect(0, 0, drawSide, drawSide), clipRadius, clipRadius);
+        }
 
         bool showInnerBorder = Folder.ShowTileBackground && !Folder.MaterialYouStyle && !(useMono && isStrip);
         var scale = new ScaleTransform(1.0, 1.0);

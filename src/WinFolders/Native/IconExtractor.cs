@@ -140,6 +140,19 @@ public static class IconExtractor
             return Cache.GetOrAdd(builtInKey, _ => BuiltInIcons.Render(builtInId, size, tint));
         }
 
+        // In Monochrome / Material You mode, map standard non-executable file types
+        // (.txt, .pdf, .zip, images, audio, video, code, folders, web links) to crisp
+        // Material Symbols Rounded vector glyphs (unless the user chose a custom icon).
+        if (monochrome && string.IsNullOrWhiteSpace(customIconPath))
+        {
+            string? m3Id = BuiltInIcons.ResolveMaterialSymbolForTarget(targetPath);
+            if (!string.IsNullOrEmpty(m3Id))
+            {
+                string m3Key = $"builtin:{m3Id}|{size}|{tint.R:X2}{tint.G:X2}{tint.B:X2}";
+                return Cache.GetOrAdd(m3Key, _ => BuiltInIcons.Render(m3Id, size, tint));
+            }
+        }
+
         string key = monochrome
             ? $"{lookup}|{size}|mono|{tint.R:X2}{tint.G:X2}{tint.B:X2}"
             : $"{lookup}|{size}";
@@ -360,13 +373,13 @@ public static class IconExtractor
 
             try
             {
-                var source = Imaging.CreateBitmapSourceFromHBitmap(
+                BitmapSource source = Imaging.CreateBitmapSourceFromHBitmap(
                     hBitmap,
                     IntPtr.Zero,
                     Int32Rect.Empty,
                     BitmapSizeOptions.FromEmptyOptions());
                 source.Freeze();
-                return source;
+                return BuiltInIcons.TrimLegacyShellFrame(source);
             }
             finally
             {

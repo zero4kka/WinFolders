@@ -5,15 +5,16 @@ using System.Windows.Media.Imaging;
 using Color = System.Windows.Media.Color;
 using Pen = System.Windows.Media.Pen;
 using Point = System.Windows.Point;
-using Brushes = System.Windows.Media.Brushes;
+using Size = System.Windows.Size;
 
 namespace WinFolders.Native;
 
 public readonly record struct BuiltInIconDescriptor(string Id, string LabelRu, string LabelEn);
 
 /// <summary>
-/// Built-in crisp minimalist vector icons (rendered at any resolution via WPF Geometry)
-/// plus a smart monochrome converter so regular app icons can match minimalist dark/light docks.
+/// Built-in crisp vector icons following Google Material 3 / Material Symbols Rounded
+/// (24x24 optical grid, 2px safe inset, rounded joins/caps, consistent optical weight)
+/// plus smart luminance-preserving monochrome conversion and shell-frame auto-cropping.
 /// </summary>
 public static class BuiltInIcons
 {
@@ -21,18 +22,29 @@ public static class BuiltInIcons
 
     public static readonly IReadOnlyList<BuiltInIconDescriptor> All =
     [
+        // AI Dock marks
         new("openai", "ChatGPT / OpenAI", "ChatGPT / OpenAI"),
         new("gemini", "Gemini", "Gemini"),
         new("claude", "Claude", "Claude"),
         new("grok", "Grok", "Grok"),
         new("perplexity", "Perplexity", "Perplexity"),
-        new("globe", "Браузер", "Browser"),
+
+        // Material Symbols Rounded (files, system, media, dev)
+        new("description", "Документ (.txt)", "Document (.txt)"),
+        new("draft", "Файл", "File"),
+        new("pdf", "PDF", "PDF"),
+        new("folder", "Папка", "Folder"),
+        new("folder_zip", "Архив", "Archive"),
+        new("image", "Изображение", "Image"),
+        new("music", "Аудио", "Audio"),
+        new("movie", "Видео", "Video"),
+        new("table", "Таблица", "Spreadsheet"),
+        new("globe", "Браузер / Ссылка", "Browser / URL"),
         new("terminal", "Терминал", "Terminal"),
         new("code", "Код", "Code"),
-        new("music", "Музыка", "Music"),
+        new("tune", "Настройки", "Settings"),
         new("mail", "Почта", "Mail"),
         new("gamepad", "Игры", "Games"),
-        new("folder", "Папка", "Folder"),
         new("bolt", "Быстрое действие", "Quick Action")
     ];
 
@@ -44,6 +56,61 @@ public static class BuiltInIcons
         IsBuiltIn(iconPath) ? iconPath[Prefix.Length..].Trim().ToLowerInvariant() : string.Empty;
 
     public static string MakePath(string id) => $"{Prefix}{id.Trim().ToLowerInvariant()}";
+
+    /// <summary>
+    /// Returns the appropriate Material Symbols Rounded built-in icon ID for generic files,
+    /// directories, and web links (NOT for custom .exe/.lnk/.url games or apps that ship their own artwork).
+    /// Returns null when the item should keep its real application icon.
+    /// </summary>
+    public static string? ResolveMaterialSymbolForTarget(string targetPath)
+    {
+        if (string.IsNullOrWhiteSpace(targetPath)) return null;
+        string trimmed = Environment.ExpandEnvironmentVariables(targetPath.Trim().Trim('"'));
+
+        // Keep real icons for apps / shortcuts / Store AUMIDs
+        if (trimmed.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        // Direct web URLs
+        if (trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            if (Uri.TryCreate(trimmed, UriKind.Absolute, out var uri))
+            {
+                string host = uri.Host.ToLowerInvariant();
+                if (host.Contains("chatgpt.com") || host.Contains("openai.com")) return "openai";
+                if (host.Contains("gemini.google.com")) return "gemini";
+                if (host.Contains("claude.ai")) return "claude";
+                if (host.Contains("grok.com")) return "grok";
+                if (host.Contains("perplexity.ai")) return "perplexity";
+            }
+            return "globe";
+        }
+
+        // Plain Windows directories
+        if (Directory.Exists(trimmed))
+            return "folder";
+
+        // Map standard non-executable file extensions to Material Symbols Rounded
+        string ext = Path.GetExtension(trimmed).ToLowerInvariant();
+        return ext switch
+        {
+            ".exe" or ".lnk" or ".url" or ".appref-ms" => null, // preserve real custom app/game icon!
+            ".txt" or ".md" or ".log" or ".rtf" or ".nfo" or ".doc" or ".docx" or ".odt" => "description",
+            ".pdf" => "pdf",
+            ".xls" or ".xlsx" or ".ods" or ".csv" => "table",
+            ".png" or ".jpg" or ".jpeg" or ".webp" or ".gif" or ".bmp" or ".svg" or ".ico" => "image",
+            ".mp3" or ".wav" or ".flac" or ".ogg" or ".m4a" or ".aac" or ".wma" => "music",
+            ".mp4" or ".mkv" or ".avi" or ".mov" or ".webm" or ".wmv" => "movie",
+            ".zip" or ".rar" or ".7z" or ".tar" or ".gz" or ".xz" or ".iso" => "folder_zip",
+            ".cs" or ".js" or ".ts" or ".tsx" or ".jsx" or ".py" or ".cpp" or ".c" or ".h" or ".hpp"
+                or ".java" or ".go" or ".rs" or ".json" or ".xml" or ".html" or ".css" or ".sql" => "code",
+            ".bat" or ".cmd" or ".ps1" or ".sh" => "terminal",
+            ".ini" or ".cfg" or ".conf" or ".yaml" or ".yml" or ".toml" => "tune",
+            "" => null,
+            _ => "draft"
+        };
+    }
 
     public static ImageSource? Render(string id, int sizePx, Color color)
     {
@@ -90,11 +157,9 @@ public static class BuiltInIcons
                 break;
 
             case "gemini":
-            {
-                var g = Geometry.Parse("M 12,2.5 C 12.7,8.4 15.6,11.3 21.5,12 C 15.6,12.7 12.7,15.6 12,21.5 C 11.3,15.6 8.4,12.7 2.5,12 C 8.4,11.3 11.3,8.4 12,2.5 Z");
-                dc.DrawGeometry(brush, null, g);
+                dc.DrawGeometry(brush, null, ParseInvariant(
+                    "M 12,2.5 C 12.7,8.4 15.6,11.3 21.5,12 C 15.6,12.7 12.7,15.6 12,21.5 C 11.3,15.6 8.4,12.7 2.5,12 C 8.4,11.3 11.3,8.4 12,2.5 Z"));
                 break;
-            }
 
             case "claude":
                 DrawClaudeStarburst(dc, brush);
@@ -108,6 +173,130 @@ public static class BuiltInIcons
                 DrawPerplexityGlyph(dc, brush);
                 break;
 
+            // Material Symbols Rounded: description (document sheet with folded corner & text lines)
+            case "description":
+            {
+                var p = MakePen(brush, 1.55);
+                dc.DrawGeometry(null, p, ParseInvariant(
+                    "M 6.5,3 L 13.5,3 L 18.5,8 L 18.5,19.5 C 18.5,20.3 17.8,21 17,21 L 6.5,21 C 5.7,21 5,20.3 5,19.5 L 5,4.5 C 5,3.7 5.7,3 6.5,3 Z"));
+                dc.DrawGeometry(null, p, ParseInvariant("M 13.2,3.2 L 13.2,8.2 L 18.2,8.2"));
+                dc.DrawLine(p, new Point(8.3, 12.2), new Point(15.2, 12.2));
+                dc.DrawLine(p, new Point(8.3, 15.2), new Point(15.2, 15.2));
+                dc.DrawLine(p, new Point(8.3, 18.0), new Point(12.6, 18.0));
+                break;
+            }
+
+            // Material Symbols Rounded: draft (clean blank sheet with folded corner)
+            case "draft":
+            {
+                var p = MakePen(brush, 1.55);
+                dc.DrawGeometry(null, p, ParseInvariant(
+                    "M 6.5,3 L 13.5,3 L 18.5,8 L 18.5,19.5 C 18.5,20.3 17.8,21 17,21 L 6.5,21 C 5.7,21 5,20.3 5,19.5 L 5,4.5 C 5,3.7 5.7,3 6.5,3 Z"));
+                dc.DrawGeometry(null, p, ParseInvariant("M 13.2,3.2 L 13.2,8.2 L 18.2,8.2"));
+                break;
+            }
+
+            // Material Symbols Rounded: pdf (document with clean PDF badge lines)
+            case "pdf":
+            {
+                var p = MakePen(brush, 1.55);
+                dc.DrawGeometry(null, p, ParseInvariant(
+                    "M 6.5,3 L 13.5,3 L 18.5,8 L 18.5,19.5 C 18.5,20.3 17.8,21 17,21 L 6.5,21 C 5.7,21 5,20.3 5,19.5 L 5,4.5 C 5,3.7 5.7,3 6.5,3 Z"));
+                dc.DrawGeometry(null, p, ParseInvariant("M 13.2,3.2 L 13.2,8.2 L 18.2,8.2"));
+                var ft = new FormattedText(
+                    "PDF",
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    System.Windows.FlowDirection.LeftToRight,
+                    new Typeface(new System.Windows.Media.FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal),
+                    5.3,
+                    brush,
+                    1.0);
+                dc.DrawText(ft, new Point(11.75 - ft.Width / 2.0, 12.1));
+                break;
+            }
+
+            // Material Symbols Rounded: folder
+            case "folder":
+            {
+                var p = MakePen(brush, 1.6);
+                dc.DrawGeometry(null, p, ParseInvariant(
+                    "M 4.6,5.5 L 9.5,5.5 L 11.4,7.6 L 19.4,7.6 C 20.3,7.6 21,8.3 21,9.2 L 21,17.4 C 21,18.3 20.3,19 19.4,19 L 4.6,19 C 3.7,19 3,18.3 3,17.4 L 3,7.1 C 3,6.2 3.7,5.5 4.6,5.5 Z"));
+                break;
+            }
+
+            // Material Symbols Rounded: folder_zip (folder with zipper teeth)
+            case "folder_zip":
+            {
+                var p = MakePen(brush, 1.55);
+                dc.DrawGeometry(null, p, ParseInvariant(
+                    "M 4.6,5.5 L 9.5,5.5 L 11.4,7.6 L 19.4,7.6 C 20.3,7.6 21,8.3 21,9.2 L 21,17.4 C 21,18.3 20.3,19 19.4,19 L 4.6,19 C 3.7,19 3,18.3 3,17.4 L 3,7.1 C 3,6.2 3.7,5.5 4.6,5.5 Z"));
+                dc.DrawRectangle(brush, null, new Rect(13.2, 8.6, 2.0, 1.8));
+                dc.DrawRectangle(brush, null, new Rect(15.2, 10.6, 2.0, 1.8));
+                dc.DrawRectangle(brush, null, new Rect(13.2, 12.6, 2.0, 1.8));
+                dc.DrawRectangle(brush, null, new Rect(15.2, 14.6, 2.0, 1.8));
+                break;
+            }
+
+            // Material Symbols Rounded: image (rounded photo frame + mountain + sun)
+            case "image":
+            {
+                var p = MakePen(brush, 1.55);
+                dc.DrawRoundedRectangle(null, p, new Rect(3.5, 4.5, 17, 15), 2.8, 2.8);
+                dc.DrawEllipse(brush, null, new Point(8.6, 9.2), 1.4, 1.4);
+                dc.DrawGeometry(null, p, ParseInvariant("M 4.5,17.5 L 9.2,12.8 L 12.5,15.8 L 15.6,12.2 L 19.5,17.2"));
+                break;
+            }
+
+            // Material Symbols Rounded: music_note
+            case "music":
+            {
+                var p = MakePen(brush, 1.7);
+                dc.DrawGeometry(null, p, ParseInvariant("M 9.5,17.0 L 9.5,6.5 L 18.5,4.8 L 18.5,15.4"));
+                dc.DrawEllipse(brush, null, new Point(7.4, 17.5), 2.6, 2.0);
+                dc.DrawEllipse(brush, null, new Point(16.4, 15.9), 2.6, 2.0);
+                break;
+            }
+
+            // Material Symbols Rounded: movie (rounded film strip frame)
+            case "movie":
+            {
+                var p = MakePen(brush, 1.55);
+                dc.DrawRoundedRectangle(null, p, new Rect(3.2, 5.0, 17.6, 14.0), 2.5, 2.5);
+                dc.DrawLine(p, new Point(7.4, 5.2), new Point(7.4, 18.8));
+                dc.DrawLine(p, new Point(16.6, 5.2), new Point(16.6, 18.8));
+                dc.DrawLine(p, new Point(3.5, 9.6), new Point(7.2, 9.6));
+                dc.DrawLine(p, new Point(3.5, 14.4), new Point(7.2, 14.4));
+                dc.DrawLine(p, new Point(16.8, 9.6), new Point(20.5, 9.6));
+                dc.DrawLine(p, new Point(16.8, 14.4), new Point(20.5, 14.4));
+                break;
+            }
+
+            // Material Symbols Rounded: table_chart
+            case "table":
+            {
+                var p = MakePen(brush, 1.55);
+                dc.DrawRoundedRectangle(null, p, new Rect(3.5, 4.5, 17, 15), 2.6, 2.6);
+                dc.DrawLine(p, new Point(3.8, 9.4), new Point(20.2, 9.4));
+                dc.DrawLine(p, new Point(9.4, 9.6), new Point(9.4, 19.2));
+                dc.DrawLine(p, new Point(14.8, 9.6), new Point(14.8, 19.2));
+                dc.DrawLine(p, new Point(3.8, 14.4), new Point(20.2, 14.4));
+                break;
+            }
+
+            // Material Symbols Rounded: tune (sliders)
+            case "tune":
+            {
+                var p = MakePen(brush, 1.55);
+                dc.DrawLine(p, new Point(4, 7.5), new Point(8.5, 7.5));
+                dc.DrawEllipse(null, p, new Point(10.8, 7.5), 2.1, 2.1);
+                dc.DrawLine(p, new Point(13.1, 7.5), new Point(20, 7.5));
+
+                dc.DrawLine(p, new Point(4, 16.5), new Point(11.5, 16.5));
+                dc.DrawEllipse(null, p, new Point(13.8, 16.5), 2.1, 2.1);
+                dc.DrawLine(p, new Point(16.1, 16.5), new Point(20, 16.5));
+                break;
+            }
+
             case "globe":
             {
                 var p = MakePen(brush, 1.55);
@@ -120,42 +309,33 @@ public static class BuiltInIcons
 
             case "terminal":
             {
-                var p = MakePen(brush, 1.85);
-                dc.DrawGeometry(null, p, Geometry.Parse("M 5,7 L 10.5,12 L 5,17"));
+                var p = MakePen(brush, 1.8);
+                dc.DrawGeometry(null, p, ParseInvariant("M 5,7 L 10.5,12 L 5,17"));
                 dc.DrawLine(p, new Point(12.2, 17), new Point(19.2, 17));
                 break;
             }
 
             case "code":
             {
-                var p = MakePen(brush, 1.75);
-                dc.DrawGeometry(null, p, Geometry.Parse("M 8.5,7.2 L 3.8,12 L 8.5,16.8"));
-                dc.DrawGeometry(null, p, Geometry.Parse("M 15.5,7.2 L 20.2,12 L 15.5,16.8"));
-                dc.DrawLine(p, new Point(13.4, 5.8), new Point(10.6, 18.2));
-                break;
-            }
-
-            case "music":
-            {
                 var p = MakePen(brush, 1.7);
-                dc.DrawGeometry(null, p, Geometry.Parse("M 9.2,17.2 L 9.2,6.4 L 18.6,4.8 L 18.6,15.6"));
-                dc.DrawEllipse(brush, null, new Point(7.2, 17.6), 2.5, 2.0);
-                dc.DrawEllipse(brush, null, new Point(16.6, 16.0), 2.5, 2.0);
+                dc.DrawGeometry(null, p, ParseInvariant("M 8.5,7.2 L 3.8,12 L 8.5,16.8"));
+                dc.DrawGeometry(null, p, ParseInvariant("M 15.5,7.2 L 20.2,12 L 15.5,16.8"));
+                dc.DrawLine(p, new Point(13.4, 5.8), new Point(10.6, 18.2));
                 break;
             }
 
             case "mail":
             {
-                var p = MakePen(brush, 1.6);
-                dc.DrawRoundedRectangle(null, p, new Rect(3.2, 5.8, 17.6, 12.4), 2.4, 2.4);
-                dc.DrawGeometry(null, p, Geometry.Parse("M 4.2,7.2 L 12,13.1 L 19.8,7.2"));
+                var p = MakePen(brush, 1.55);
+                dc.DrawRoundedRectangle(null, p, new Rect(3.2, 5.8, 17.6, 12.4), 2.5, 2.5);
+                dc.DrawGeometry(null, p, ParseInvariant("M 4.2,7.2 L 12,13.1 L 19.8,7.2"));
                 break;
             }
 
             case "gamepad":
             {
                 var p = MakePen(brush, 1.55);
-                dc.DrawGeometry(null, p, Geometry.Parse(
+                dc.DrawGeometry(null, p, ParseInvariant(
                     "M 6.8,8.5 L 17.2,8.5 C 19.5,8.5 21,10.6 21,13.2 C 21,15.8 19.8,17.8 18.1,17.8 C 16.9,17.8 16.1,16.7 15.1,15.8 L 8.9,15.8 C 7.9,16.7 7.1,17.8 5.9,17.8 C 4.2,17.8 3,15.8 3,13.2 C 3,10.6 4.5,8.5 6.8,8.5 Z"));
                 dc.DrawLine(p, new Point(6.6, 12.2), new Point(9.4, 12.2));
                 dc.DrawLine(p, new Point(8.0, 10.8), new Point(8.0, 13.6));
@@ -164,20 +344,9 @@ public static class BuiltInIcons
                 break;
             }
 
-            case "folder":
-            {
-                var p = MakePen(brush, 1.6);
-                dc.DrawGeometry(null, p, Geometry.Parse(
-                    "M 3.2,7.2 C 3.2,6.0 4.2,5.0 5.4,5.0 L 9.5,5.0 L 11.4,7.4 L 18.6,7.4 C 19.8,7.4 20.8,8.4 20.8,9.6 L 20.8,17.0 C 20.8,18.2 19.8,19.2 18.6,19.2 L 5.4,19.2 C 4.2,19.2 3.2,18.2 3.2,17.0 Z"));
-                break;
-            }
-
             case "bolt":
-            {
-                var g = Geometry.Parse("M 13.4,2.5 L 5.2,13.2 L 11.4,13.2 L 10.4,21.5 L 18.8,10.6 L 12.6,10.6 Z");
-                dc.DrawGeometry(brush, null, g);
+                dc.DrawGeometry(brush, null, ParseInvariant("M 13.4,2.5 L 5.2,13.2 L 11.4,13.2 L 10.4,21.5 L 18.8,10.6 L 12.6,10.6 Z"));
                 break;
-            }
 
             default:
             {
@@ -188,25 +357,27 @@ public static class BuiltInIcons
         }
     }
 
+    private static Geometry ParseInvariant(string pathData)
+    {
+        var g = Geometry.Parse(pathData);
+        if (g.CanFreeze) g.Freeze();
+        return g;
+    }
+
     private static void DrawOpenAiKnot(DrawingContext dc, System.Windows.Media.Brush brush)
     {
-        // Classic 6-lobed interlocking hexagonal blossom knot with tight center weave
         var pen = MakePen(brush, 1.48);
         for (int i = 0; i < 6; i++)
         {
             double angle = i * 60.0 - 90.0;
             dc.PushTransform(new RotateTransform(angle, 12, 12));
-
-            var seg = Geometry.Parse("M 9.9,8.75 L 13.3,6.55 C 15.65,5.05 18.4,6.75 18.4,9.5 L 18.4,13.15");
-            dc.DrawGeometry(null, pen, seg);
-
+            dc.DrawGeometry(null, pen, ParseInvariant("M 9.9,8.75 L 13.3,6.55 C 15.65,5.05 18.4,6.75 18.4,9.5 L 18.4,13.15"));
             dc.Pop();
         }
     }
 
     private static void DrawClaudeStarburst(DrawingContext dc, System.Windows.Media.Brush brush)
     {
-        // Organic 12-ray rounded starburst inspired by Claude's minimalist mark
         (double AngleDeg, double Length, double HalfWidth)[] rays =
         [
             (0,   8.8, 1.12),
@@ -231,7 +402,7 @@ public static class BuiltInIcons
             {
                 ctx.BeginFigure(new Point(12 - hw * 0.65, 12), isFilled: true, isClosed: true);
                 ctx.LineTo(new Point(12 - hw, 12 - len + hw), isStroked: false, isSmoothJoin: false);
-                ctx.ArcTo(new Point(12 + hw, 12 - len + hw), new System.Windows.Size(hw, hw), 0, false, SweepDirection.Clockwise, false, false);
+                ctx.ArcTo(new Point(12 + hw, 12 - len + hw), new Size(hw, hw), 0, false, SweepDirection.Clockwise, false, false);
                 ctx.LineTo(new Point(12 + hw * 0.65, 12), isStroked: false, isSmoothJoin: false);
             }
             sg.Freeze();
@@ -244,40 +415,102 @@ public static class BuiltInIcons
 
     private static void DrawGrokGlyph(DrawingContext dc, System.Windows.Media.Brush brush)
     {
-        // Minimalist broken ring with gaps aligned exactly to the 45-degree diagonal slash
         var ringPen = MakePen(brush, 2.25);
         dc.DrawArcCompat(ringPen, new Point(12, 12), 6.2, -26, 116);
         dc.DrawArcCompat(ringPen, new Point(12, 12), 6.2, 154, 296);
-
-        var slash = Geometry.Parse("M 4.0,20.0 L 10.7,11.9 L 20.0,4.0 L 13.3,12.1 Z");
-        dc.DrawGeometry(brush, null, slash);
+        dc.DrawGeometry(brush, null, ParseInvariant("M 4.0,20.0 L 10.7,11.9 L 20.0,4.0 L 13.3,12.1 Z"));
     }
 
     private static void DrawPerplexityGlyph(DrawingContext dc, System.Windows.Media.Brush brush)
     {
-        // Crisp Perplexity-style geometric folded prism / wireframe mark
         var p = MakePen(brush, 1.30);
-
-        // Center vertical spine
         dc.DrawLine(p, new Point(12, 3.2), new Point(12, 20.8));
-
-        // Upper peaks meeting center
-        dc.DrawGeometry(null, p, Geometry.Parse("M 12,10.2 L 6.8,4.0 L 6.8,9.0"));
-        dc.DrawGeometry(null, p, Geometry.Parse("M 12,10.2 L 17.2,4.0 L 17.2,9.0"));
-
-        // Outer side box wings (left and right open shoulders meeting the center spine cleanly)
-        dc.DrawGeometry(null, p, Geometry.Parse("M 12,10.2 L 5.0,10.2 L 5.0,15.2 L 6.8,15.2"));
-        dc.DrawGeometry(null, p, Geometry.Parse("M 12,10.2 L 19.0,10.2 L 19.0,15.2 L 17.2,15.2"));
-
-        // Lower folded ribbons meeting the bottom spine
-        dc.DrawGeometry(null, p, Geometry.Parse("M 12,10.2 L 6.8,15.2 L 6.8,20.2 L 12,14.8"));
-        dc.DrawGeometry(null, p, Geometry.Parse("M 12,10.2 L 17.2,15.2 L 17.2,20.2 L 12,14.8"));
+        dc.DrawGeometry(null, p, ParseInvariant("M 12,10.2 L 6.8,4.0 L 6.8,9.0"));
+        dc.DrawGeometry(null, p, ParseInvariant("M 12,10.2 L 17.2,4.0 L 17.2,9.0"));
+        dc.DrawGeometry(null, p, ParseInvariant("M 12,10.2 L 5.0,10.2 L 5.0,15.2 L 6.8,15.2"));
+        dc.DrawGeometry(null, p, ParseInvariant("M 12,10.2 L 19.0,10.2 L 19.0,15.2 L 17.2,15.2"));
+        dc.DrawGeometry(null, p, ParseInvariant("M 12,10.2 L 6.8,15.2 L 6.8,20.2 L 12,14.8"));
+        dc.DrawGeometry(null, p, ParseInvariant("M 12,10.2 L 17.2,15.2 L 17.2,20.2 L 12,14.8"));
     }
 
     /// <summary>
-    /// Converts any bitmap icon to a clean monochrome icon:
-    /// - Transparent-background icons (glyphs, PNG logos, unplated Store icons) become crisp flat tint silhouettes.
-    /// - Opaque square icons gracefully convert to high-contrast grayscale so they never turn into solid boxes.
+    /// Detects and trims Windows Shell's legacy tiny-icon-inside-a-thin-border frame
+    /// (e.g. MSI Afterburner.lnk returning a 40px emblem centered inside a 128px hollow square).
+    /// </summary>
+    public static BitmapSource TrimLegacyShellFrame(BitmapSource source)
+    {
+        try
+        {
+            var fmt = new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+            int w = fmt.PixelWidth;
+            int h = fmt.PixelHeight;
+            if (w < 48 || h < 48) return source;
+
+            int stride = w * 4;
+            byte[] pixels = new byte[stride * h];
+            fmt.CopyPixels(pixels, stride, 0);
+
+            // Check if the icon has an overwhelmingly transparent interior frame (>= 65% transparent)
+            int transpCount = 0;
+            for (int i = 3; i < pixels.Length; i += 4)
+            {
+                if (pixels[i] < 24) transpCount++;
+            }
+            if (transpCount < w * h * 0.65)
+                return source;
+
+            // Find tight bounding box of the real inner artwork, ignoring thin outer box pixels in the outer 12%
+            int marginX = Math.Max(4, w / 8);
+            int marginY = Math.Max(4, h / 8);
+            int minX = w, minY = h, maxX = -1, maxY = -1;
+
+            for (int y = marginY; y < h - marginY; y++)
+            {
+                int rowOff = y * stride;
+                for (int x = marginX; x < w - marginX; x++)
+                {
+                    if (pixels[rowOff + x * 4 + 3] > 32)
+                    {
+                        if (x < minX) minX = x;
+                        if (x > maxX) maxX = x;
+                        if (y < minY) minY = y;
+                        if (y > maxY) maxY = y;
+                    }
+                }
+            }
+
+            if (maxX <= minX || maxY <= minY) return source;
+
+            int boxW = maxX - minX + 1;
+            int boxH = maxY - minY + 1;
+            // Only zoom when the actual emblem occupies less than ~55% of the canvas
+            if (boxW >= w * 0.58 && boxH >= h * 0.58)
+                return source;
+
+            int side = Math.Max(boxW, boxH);
+            int padPx = Math.Max(2, (int)Math.Round(side * 0.08));
+            int cropSize = Math.Min(Math.Min(w, h), side + padPx * 2);
+            int cx = (minX + maxX) / 2;
+            int cy = (minY + maxY) / 2;
+            int cropX = Math.Clamp(cx - cropSize / 2, 0, w - cropSize);
+            int cropY = Math.Clamp(cy - cropSize / 2, 0, h - cropSize);
+
+            var cropped = new CroppedBitmap(source, new Int32Rect(cropX, cropY, cropSize, cropSize));
+            cropped.Freeze();
+            return cropped;
+        }
+        catch
+        {
+            return source;
+        }
+    }
+
+    /// <summary>
+    /// Smart luminance-preserving monochrome conversion:
+    /// - Simple flat 1-color vector logos with transparency become crisp flat tint silhouettes.
+    /// - Detailed app/game artwork (Frostpunk, MSI Afterburner, PulseSync, Steam games, avatars)
+    ///   preserves ALL internal detail and shading via contrast-enhanced tonal monochrome
+    ///   instead of blowing out into solid white blobs!
     /// </summary>
     public static ImageSource ToMonochrome(ImageSource source, Color tintColor)
     {
@@ -297,12 +530,33 @@ public static class BuiltInIcons
 
             int total = w * h;
             int transparentCount = 0;
-            for (int i = 3; i < pixels.Length; i += 4)
+            int opaqueCount = 0;
+            double sumLum = 0;
+            double sumLumSq = 0;
+
+            for (int i = 0; i < pixels.Length; i += 4)
             {
-                if (pixels[i] < 40) transparentCount++;
+                byte a = pixels[i + 3];
+                if (a < 40)
+                {
+                    transparentCount++;
+                    continue;
+                }
+                if (a > 120)
+                {
+                    double lum = 0.299 * pixels[i + 2] + 0.587 * pixels[i + 1] + 0.114 * pixels[i];
+                    sumLum += lum;
+                    sumLumSq += lum * lum;
+                    opaqueCount++;
+                }
             }
 
-            bool hasAlphaCutout = transparentCount >= total * 0.10;
+            double meanLum = opaqueCount > 0 ? sumLum / opaqueCount : 128;
+            double variance = opaqueCount > 0 ? Math.Max(0, sumLumSq / opaqueCount - meanLum * meanLum) : 0;
+            double stdDev = Math.Sqrt(variance);
+
+            bool hasAlphaCutout = transparentCount >= total * 0.12;
+            bool isTrulyFlatGlyph = hasAlphaCutout && stdDev < 18.0;
             bool isLightTint = (0.299 * tintColor.R + 0.587 * tintColor.G + 0.114 * tintColor.B) > 128;
 
             for (int i = 0; i < pixels.Length; i += 4)
@@ -313,9 +567,8 @@ public static class BuiltInIcons
                 byte a = pixels[i + 3];
                 if (a == 0) continue;
 
-                if (hasAlphaCutout)
+                if (isTrulyFlatGlyph)
                 {
-                    // Flat crisp silhouette preserving smooth anti-aliased alpha edges
                     pixels[i] = tintColor.B;
                     pixels[i + 1] = tintColor.G;
                     pixels[i + 2] = tintColor.R;
@@ -323,15 +576,22 @@ public static class BuiltInIcons
                 }
                 else
                 {
-                    // Opaque icon fallback: crisp balanced grayscale
+                    // Preserve full internal detail & shading with clean tonal S-curve contrast
                     double lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
-                    double adjusted = isLightTint
-                        ? Math.Clamp(0.28 + lum * 0.72, 0.0, 1.0)
-                        : Math.Clamp(lum * 0.85, 0.0, 1.0);
-                    byte v = (byte)Math.Round(adjusted * 255);
-                    pixels[i] = v;
-                    pixels[i + 1] = v;
-                    pixels[i + 2] = v;
+                    // Gentle contrast boost so crests/logos (Frostpunk, PulseSync) stay crisp and readable
+                    double contrasted = Math.Clamp((lum - 0.5) * 1.18 + 0.5, 0.0, 1.0);
+                    double mapped = isLightTint
+                        ? 0.06 + contrasted * 0.90
+                        : 0.04 + contrasted * 0.86;
+
+                    // Subtle tint warmth matching Material You onSurface tone
+                    double tr = mapped * (0.90 + 0.10 * (tintColor.R / 255.0));
+                    double tg = mapped * (0.90 + 0.10 * (tintColor.G / 255.0));
+                    double tb = mapped * (0.90 + 0.10 * (tintColor.B / 255.0));
+
+                    pixels[i] = (byte)Math.Round(Math.Clamp(tb, 0, 1) * 255);
+                    pixels[i + 1] = (byte)Math.Round(Math.Clamp(tg, 0, 1) * 255);
+                    pixels[i + 2] = (byte)Math.Round(Math.Clamp(tr, 0, 1) * 255);
                 }
             }
 
@@ -355,7 +615,7 @@ public static class BuiltInIcons
         bool isLargeArc = Math.Abs(endDeg - startDeg) > 180.0;
 
         var fig = new PathFigure { StartPoint = startPt, IsFilled = false, IsClosed = false };
-        fig.Segments.Add(new ArcSegment(endPt, new System.Windows.Size(radius, radius), 0, isLargeArc, SweepDirection.Clockwise, true));
+        fig.Segments.Add(new ArcSegment(endPt, new Size(radius, radius), 0, isLargeArc, SweepDirection.Clockwise, true));
         var geom = new PathGeometry([fig]);
         geom.Freeze();
         dc.DrawGeometry(null, pen, geom);

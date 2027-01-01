@@ -413,4 +413,24 @@ public class CoreLogicTests
         target.CopyStyleFrom(dark);
         Assert.True(target.MaterialYouStyle);
     }
+
+    [Fact]
+    public void BuiltInIcons_MapsExtensionsToMaterialSymbolsAndPreservesAppIcons()
+    {
+        Assert.Equal("description", BuiltInIcons.ResolveMaterialSymbolForTarget(@"C:\notes\todo.txt"));
+        Assert.Equal("pdf", BuiltInIcons.ResolveMaterialSymbolForTarget(@"C:\docs\manual.pdf"));
+        Assert.Equal("folder_zip", BuiltInIcons.ResolveMaterialSymbolForTarget(@"C:\arc\pack.7z"));
+        Assert.Equal("image", BuiltInIcons.ResolveMaterialSymbolForTarget(@"C:\pics\art.png"));
+        Assert.Equal("music", BuiltInIcons.ResolveMaterialSymbolForTarget(@"C:\audio\track.flac"));
+        Assert.Equal("movie", BuiltInIcons.ResolveMaterialSymbolForTarget(@"C:\video\clip.mp4"));
+        Assert.Equal("code", BuiltInIcons.ResolveMaterialSymbolForTarget(@"C:\src\app.cs"));
+        Assert.Equal("terminal", BuiltInIcons.ResolveMaterialSymbolForTarget(@"C:\scripts\run.ps1"));
+        Assert.Equal("globe", BuiltInIcons.ResolveMaterialSymbolForTarget("https://example.com"));
+        Assert.Equal("gemini", BuiltInIcons.ResolveMaterialSymbolForTarget("https://gemini.google.com"));
+
+        // Custom apps/games must keep their real icon (null = do not replace with generic file symbol)
+        Assert.Null(BuiltInIcons.ResolveMaterialSymbolForTarget(@"C:\Games\Frostpunk.url"));
+        Assert.Null(BuiltInIcons.ResolveMaterialSymbolForTarget(@"C:\Program Files\App\app.exe"));
+        Assert.Null(BuiltInIcons.ResolveMaterialSymbolForTarget(@"C:\Users\Test\Desktop\MSI Afterburner.lnk"));
+    }
 }

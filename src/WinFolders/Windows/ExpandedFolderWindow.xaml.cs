@@ -351,14 +351,22 @@ public partial class ExpandedFolderWindow : Window
         dropHighlightBg.Freeze();
 
         var monoTint = isM3 ? m3.OnSurface : (isLight ? Color.FromRgb(24, 24, 28) : Color.FromRgb(236, 238, 242));
+        bool isSymbolGlyph = BuiltInIcons.IsBuiltIn(item.CustomIconPath) ||
+                             (_folder.MonochromeIcons && string.IsNullOrWhiteSpace(item.CustomIconPath) &&
+                              BuiltInIcons.ResolveMaterialSymbolForTarget(item.TargetPath) != null);
+        double imgSide = isSymbolGlyph ? 34 : 44;
         var img = new Image
         {
             Source = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 128, _folder.MonochromeIcons, monoTint),
-            Width = _folder.MonochromeIcons || BuiltInIcons.IsBuiltIn(item.CustomIconPath) ? 34 : 46,
-            Height = _folder.MonochromeIcons || BuiltInIcons.IsBuiltIn(item.CustomIconPath) ? 34 : 46,
+            Width = imgSide,
+            Height = imgSide,
             Stretch = Stretch.Uniform,
             IsHitTestVisible = false
         };
+        if (!isSymbolGlyph)
+        {
+            img.Clip = new RectangleGeometry(new Rect(0, 0, imgSide, imgSide), 10, 10);
+        }
         RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
 
         var iconContainer = new Border
