@@ -379,8 +379,8 @@ public partial class FolderWindow : Window
 
     private void RenderGrid()
     {
-        int cols = Math.Clamp(Folder.Columns, 2, 6);
-        int rows = Math.Clamp(Folder.Rows, 2, 6);
+        int cols = Math.Clamp(Folder.Columns, 1, 8);
+        int rows = Math.Clamp(Folder.Rows, 1, 8);
 
         ItemsGrid.Margin = new Thickness(Folder.Padding);
 
@@ -514,31 +514,55 @@ public partial class FolderWindow : Window
         return Math.Max(36, Math.Floor(Math.Min(availW / cols, availH / rows)));
     }
 
+    private double ComputeConcentricTileRadius(double tileSide)
+    {
+        double outerMax = Math.Min(Width, Height) / 2.0;
+        double effectiveOuter = Math.Clamp(Folder.CornerRadius, 0, outerMax);
+        bool isStrip = Folder.Rows == 1 || Folder.Columns == 1;
+        if (isStrip)
+        {
+            double concentric = Math.Max(8.0, effectiveOuter - Folder.Padding);
+            return Math.Clamp(concentric, 8.0, tileSide * 0.44);
+        }
+        return Math.Clamp(tileSide * 0.24, 10, 24);
+    }
+
+    private Color GetMonochromeTint(bool isLight) =>
+        isLight ? Color.FromRgb(24, 24, 28) : Color.FromRgb(236, 238, 242);
+
     private Border CreateLargeTile(ShortcutItem item, bool isLight)
     {
         double tileSide = ComputeSquareTileSize();
-        double tileRadius = Math.Clamp(tileSide * 0.24, 10, 24);
+        double tileRadius = ComputeConcentricTileRadius(tileSide);
         var normalBrush = BuildTileBrush(isLight, hovered: false);
         var hoverBrush = BuildTileBrush(isLight, hovered: true);
+        bool isStrip = Folder.Rows == 1 || Folder.Columns == 1;
+        bool useMono = Folder.MonochromeIcons;
+        var monoTint = GetMonochromeTint(isLight);
+
+        double iconMargin = useMono || BuiltInIcons.IsBuiltIn(item.CustomIconPath)
+            ? Math.Max(10, tileSide * 0.26)
+            : Math.Max(7, tileSide * 0.16);
 
         var img = new Image
         {
-            Source = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 128),
+            Source = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 128, useMono, monoTint),
             Stretch = Stretch.Uniform,
-            Margin = new Thickness(Math.Max(7, tileSide * 0.16)),
+            Margin = new Thickness(iconMargin),
             IsHitTestVisible = false
         };
         RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
 
+        bool showInnerBorder = Folder.ShowTileBackground && !(useMono && isStrip);
         var scale = new ScaleTransform(1.0, 1.0);
         var visualBorder = new Border
         {
             CornerRadius = new CornerRadius(tileRadius),
             Background = normalBrush,
-            BorderBrush = Folder.ShowTileBackground
+            BorderBrush = showInnerBorder
                 ? new SolidColorBrush(isLight ? Color.FromArgb(40, 0, 0, 0) : Color.FromArgb(26, 255, 255, 255))
                 : System.Windows.Media.Brushes.Transparent,
-            BorderThickness = new Thickness(Folder.ShowTileBackground ? 1 : 0),
+            BorderThickness = new Thickness(showInnerBorder ? 1 : 0),
             RenderTransformOrigin = new System.Windows.Point(0.5, 0.5),
             RenderTransform = scale,
             IsHitTestVisible = false,
@@ -698,9 +722,11 @@ public partial class FolderWindow : Window
     private Border CreateMiniClusterTile(List<ShortcutItem> miniItems, bool isLight)
     {
         double tileSide = ComputeSquareTileSize();
-        double tileRadius = Math.Clamp(tileSide * 0.24, 10, 24);
+        double tileRadius = ComputeConcentricTileRadius(tileSide);
         var normalBrush = BuildTileBrush(isLight, hovered: false);
         var hoverBrush = BuildTileBrush(isLight, hovered: true);
+        bool useMono = Folder.MonochromeIcons;
+        var monoTint = GetMonochromeTint(isLight);
 
         var subGrid = new Grid
         {
@@ -718,7 +744,7 @@ public partial class FolderWindow : Window
             var item = miniItems[i];
             var miniImg = new Image
             {
-                Source = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 64),
+                Source = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 64, useMono, monoTint),
                 Stretch = Stretch.Uniform,
                 Margin = new Thickness(2.5),
                 IsHitTestVisible = false

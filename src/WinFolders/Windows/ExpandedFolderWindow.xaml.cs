@@ -331,11 +331,12 @@ public partial class ExpandedFolderWindow : Window
         hoverBg.Freeze();
         dropHighlightBg.Freeze();
 
+        var monoTint = isLight ? Color.FromRgb(24, 24, 28) : Color.FromRgb(236, 238, 242);
         var img = new Image
         {
-            Source = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 128),
-            Width = 46,
-            Height = 46,
+            Source = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 128, _folder.MonochromeIcons, monoTint),
+            Width = _folder.MonochromeIcons || BuiltInIcons.IsBuiltIn(item.CustomIconPath) ? 34 : 46,
+            Height = _folder.MonochromeIcons || BuiltInIcons.IsBuiltIn(item.CustomIconPath) ? 34 : 46,
             Stretch = Stretch.Uniform,
             IsHitTestVisible = false
         };

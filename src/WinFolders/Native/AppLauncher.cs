@@ -51,7 +51,9 @@ public static class AppLauncher
         if (string.IsNullOrWhiteSpace(rawPath)) return rawPath;
         string trimmed = rawPath.Trim().Trim('"');
 
-        if (trimmed.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
+        if (trimmed.StartsWith("shell:", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             return trimmed;
 
         string expanded = Environment.ExpandEnvironmentVariables(trimmed);
@@ -171,6 +173,17 @@ public static class AppLauncher
             string fallback = normalized[@"shell:AppsFolder\".Length..];
             int excl = fallback.IndexOf('!');
             return excl > 0 ? fallback[..excl] : fallback;
+        }
+
+        if (normalized.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            normalized.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            if (Uri.TryCreate(normalized, UriKind.Absolute, out var uri))
+            {
+                string host = uri.Host;
+                if (host.StartsWith("www.", StringComparison.OrdinalIgnoreCase)) host = host[4..];
+                return string.IsNullOrWhiteSpace(host) ? normalized : host;
+            }
         }
 
         string trimmed = normalized.TrimEnd('\\', '/');

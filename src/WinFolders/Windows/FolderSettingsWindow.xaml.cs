@@ -89,9 +89,10 @@ public partial class FolderSettingsWindow : Window
         NewFolderBtn.ToolTip = LocalizationService.T("Создать ещё одну папку на рабочем столе", "Create another desktop folder");
         CloseBtn.ToolTip = LocalizationService.T("Закрыть (Esc)", "Close (Esc)");
         GridLabel.Text = LocalizationService.T("Сетка", "Grid");
+        Preset5x1Btn.ToolTip = LocalizationService.T("Горизонтальная док-панель пилюлей", "Horizontal pill dock bar");
         ColorLabel.Text = LocalizationService.T("Цвет", "Color");
         TransparencyLabel.Text = LocalizationService.T("Прозрачность", "Transparency");
-        SizeLabel.Text = LocalizationService.T("Размер", "Size");
+        CellSizeLabel.Text = LocalizationService.T("Размер", "Size");
         RadiusLabel.Text = LocalizationService.T("Углы", "Corners");
         ApplyAllBtn.Content = LocalizationService.T("Применить стиль ко всем папкам", "Apply style to all folders");
         SnapLabel.Text = LocalizationService.T("Выравнивание по сетке Windows", "Snap to Windows grid");
@@ -108,6 +109,10 @@ public partial class FolderSettingsWindow : Window
             "Automatically pauses Liquid Glass during fullscreen games, videos, or maximized apps");
         GlassLabel.Text = LocalizationService.T("Блик и рамка стекла", "Glass rim & border");
         TilesLabel.Text = LocalizationService.T("Подложки под иконками", "Icon tile backgrounds");
+        MonochromeLabel.Text = LocalizationService.T("Монохромные иконки", "Monochrome icons");
+        MonochromeLabel.ToolTip = LocalizationService.T(
+            "Делает иконки минималистичными белыми или тёмными под цвет папки",
+            "Turns icons into minimal white or dark glyphs matching the folder theme");
         ShowTitleLabel.Text = LocalizationService.T("Название на виджете", "Show folder title");
         ItemsLabel.Text = LocalizationService.T("Приложения", "Apps");
         AddFileBtn.Content = LocalizationService.T("+ Файл", "+ App");
@@ -278,10 +283,10 @@ public partial class FolderSettingsWindow : Window
 
         TextBlock[] labels =
         [
-            GridLabel, ColorLabel, TransparencyLabel, SizeLabel, RadiusLabel,
+            GridLabel, ColorLabel, TransparencyLabel, CellSizeLabel, RadiusLabel,
             SnapLabel, LiquidGlassLabel, RefractionLabel, RefractionValText,
             BlurLabel, BlurValText, RimLabel, RimValText,
-            FpsLabel, FpsValText, PauseFullscreenLabel, GlassLabel, TilesLabel, ShowTitleLabel, ItemsLabel,
+            FpsLabel, FpsValText, PauseFullscreenLabel, GlassLabel, TilesLabel, MonochromeLabel, ShowTitleLabel, ItemsLabel,
             ColsValText, RowsValText, CrossText, TransparencyValText, CellSizeValText, RadiusValText
         ];
         foreach (var tb in labels) tb.Foreground = secondaryText;
@@ -297,7 +302,7 @@ public partial class FolderSettingsWindow : Window
 
         System.Windows.Controls.Button[] buttons =
         [
-            NewFolderBtn, CloseBtn, Preset2Btn, Preset3Btn, Preset4Btn,
+            NewFolderBtn, CloseBtn, Preset2Btn, Preset3Btn, Preset5x1Btn,
             ColMinusBtn, ColPlusBtn, RowMinusBtn, RowPlusBtn, ApplyAllBtn,
             AddFileBtn, AddDirBtn, EditItemBtn, UpBtn, DownBtn, RemoveBtn
         ];
@@ -413,6 +418,7 @@ public partial class FolderSettingsWindow : Window
         LiquidGlassOptionsPanel.Visibility = _folder.LiquidGlassEnabled ? Visibility.Visible : Visibility.Collapsed;
         BlurCheck.IsChecked = _folder.ShowRimAndBorder;
         TileBgCheck.IsChecked = _folder.ShowTileBackground;
+        MonochromeCheck.IsChecked = _folder.MonochromeIcons;
 
         // Transparency (0% = solid opaque, 100% = fully see-through)
         TransparencySlider.Value = Math.Round((1.0 - Math.Clamp(_folder.BackgroundOpacity, 0.0, 1.0)) * 100.0);
@@ -452,10 +458,13 @@ public partial class FolderSettingsWindow : Window
         LiquidGlassOptionsPanel.Visibility = _folder.LiquidGlassEnabled ? Visibility.Visible : Visibility.Collapsed;
         _folder.ShowRimAndBorder = BlurCheck.IsChecked == true;
         _folder.ShowTileBackground = TileBgCheck.IsChecked == true;
+        bool monoChanged = _folder.MonochromeIcons != (MonochromeCheck.IsChecked == true);
+        _folder.MonochromeIcons = MonochromeCheck.IsChecked == true;
 
         UpdateLabels();
         _folderWindow.ApplyVisualsAndLayout();
         ApplyFolderThemeToSettings();
+        if (monoChanged) RefreshItemsList(ItemsListBox.SelectedIndex);
         _app.SaveConfig();
     }
 
@@ -479,7 +488,7 @@ public partial class FolderSettingsWindow : Window
         _itemRows.Clear();
         foreach (var item in _folder.Items)
         {
-            _itemRows.Add(new ItemRowViewModel(item));
+            _itemRows.Add(new ItemRowViewModel(item, _folder));
         }
         if (selectIndex >= 0 && selectIndex < _itemRows.Count)
         {
@@ -547,14 +556,45 @@ public partial class FolderSettingsWindow : Window
 
     private void SetGrid(int cols, int rows)
     {
-        _folder.Columns = Math.Clamp(cols, 2, 6);
-        _folder.Rows = Math.Clamp(rows, 2, 6);
+        _folder.Columns = Math.Clamp(cols, 1, 8);
+        _folder.Rows = Math.Clamp(rows, 1, 8);
         SyncToFolderAndSave();
     }
 
-    private void Preset2x2_Click(object sender, RoutedEventArgs e) => SetGrid(2, 2);
-    private void Preset3x3_Click(object sender, RoutedEventArgs e) => SetGrid(3, 3);
-    private void Preset4x2_Click(object sender, RoutedEventArgs e) => SetGrid(4, 2);
+    private void Preset2x2_Click(object sender, RoutedEventArgs e)
+    {
+        _folder.Padding = 16;
+        _folder.CellSpacing = 12;
+        _folder.CornerRadius = 28;
+        RadiusSlider.Value = 28;
+        SetGrid(2, 2);
+    }
+
+    private void Preset3x3_Click(object sender, RoutedEventArgs e)
+    {
+        _folder.Padding = 16;
+        _folder.CellSpacing = 12;
+        _folder.CornerRadius = 28;
+        RadiusSlider.Value = 28;
+        SetGrid(3, 3);
+    }
+
+    private void Preset5x1_Click(object sender, RoutedEventArgs e)
+    {
+        _isInitializing = true;
+        _folder.Columns = 5;
+        _folder.Rows = 1;
+        _folder.CellSize = 68;
+        _folder.CellSpacing = 8;
+        _folder.Padding = 10;
+        _folder.CornerRadius = 44;
+        _folder.TileOpacity = 0.08;
+        _folder.MonochromeIcons = true;
+        _folder.ShowFolderTitle = false;
+        LoadFromFolder();
+        _isInitializing = false;
+        SyncToFolderAndSave();
+    }
     private void ColMinus_Click(object sender, RoutedEventArgs e) => SetGrid(_folder.Columns - 1, _folder.Rows);
     private void ColPlus_Click(object sender, RoutedEventArgs e) => SetGrid(_folder.Columns + 1, _folder.Rows);
     private void RowMinus_Click(object sender, RoutedEventArgs e) => SetGrid(_folder.Columns, _folder.Rows - 1);
@@ -650,9 +690,19 @@ public partial class FolderSettingsWindow : Window
     private sealed class ItemRowViewModel
     {
         public ShortcutItem Model { get; }
+        private readonly FolderModel _folder;
         public string Name => Model.Name;
-        public ImageSource? Icon => IconExtractor.GetIcon(Model.TargetPath, Model.CustomIconPath, 48);
+        public ImageSource? Icon => IconExtractor.GetIcon(
+            Model.TargetPath,
+            Model.CustomIconPath,
+            48,
+            _folder.MonochromeIcons,
+            _folder.IsLightTheme() ? Color.FromRgb(24, 24, 28) : Color.FromRgb(236, 238, 242));
 
-        public ItemRowViewModel(ShortcutItem model) => Model = model;
+        public ItemRowViewModel(ShortcutItem model, FolderModel folder)
+        {
+            Model = model;
+            _folder = folder;
+        }
     }
 }

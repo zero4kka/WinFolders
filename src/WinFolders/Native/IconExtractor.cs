@@ -110,22 +110,49 @@ public static class IconExtractor
     {
         if (string.IsNullOrWhiteSpace(path)) return;
         string prefix = path + "|";
+        string builtInPrefix = BuiltInIcons.IsBuiltIn(path) ? $"builtin:{BuiltInIcons.GetId(path)}|" : prefix;
         foreach (string key in Cache.Keys)
         {
-            if (key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            if (key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
+                key.StartsWith(builtInPrefix, StringComparison.OrdinalIgnoreCase))
             {
                 Cache.TryRemove(key, out _);
             }
         }
     }
 
-    public static ImageSource? GetIcon(string targetPath, string? customIconPath = null, int size = 128)
+    public static ImageSource? GetIcon(
+        string targetPath,
+        string? customIconPath = null,
+        int size = 128,
+        bool monochrome = false,
+        System.Windows.Media.Color? monochromeTint = null)
     {
         string lookup = !string.IsNullOrWhiteSpace(customIconPath) ? customIconPath : targetPath;
         if (string.IsNullOrWhiteSpace(lookup)) return null;
 
-        string key = $"{lookup}|{size}";
-        return Cache.GetOrAdd(key, _ => ExtractCore(lookup, size));
+        var tint = monochromeTint ?? System.Windows.Media.Color.FromRgb(236, 238, 242);
+
+        if (BuiltInIcons.IsBuiltIn(lookup))
+        {
+            string builtInId = BuiltInIcons.GetId(lookup);
+            string builtInKey = $"builtin:{builtInId}|{size}|{tint.R:X2}{tint.G:X2}{tint.B:X2}";
+            return Cache.GetOrAdd(builtInKey, _ => BuiltInIcons.Render(builtInId, size, tint));
+        }
+
+        string key = monochrome
+            ? $"{lookup}|{size}|mono|{tint.R:X2}{tint.G:X2}{tint.B:X2}"
+            : $"{lookup}|{size}";
+
+        return Cache.GetOrAdd(key, _ =>
+        {
+            var baseImg = ExtractCore(lookup, size);
+            if (baseImg != null && monochrome)
+            {
+                return BuiltInIcons.ToMonochrome(baseImg, tint);
+            }
+            return baseImg;
+        });
     }
 
     private static ImageSource? ExtractCore(string path, int size)

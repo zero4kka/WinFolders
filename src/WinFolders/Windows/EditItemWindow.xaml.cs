@@ -8,6 +8,7 @@ using WinFolders.Native;
 using WinFolders.Services;
 using Color = System.Windows.Media.Color;
 using Cursors = System.Windows.Input.Cursors;
+using Image = System.Windows.Controls.Image;
 
 namespace WinFolders.Windows;
 
@@ -25,8 +26,10 @@ public partial class EditItemWindow : Window
         _pendingCustomIcon = item.CustomIconPath;
 
         NameBox.Text = item.Name;
+        TargetBox.Text = item.TargetPath;
         ArgsBox.Text = item.Arguments ?? string.Empty;
         ApplyLocalization();
+        BuildBuiltInIconPicker();
         RefreshPreview();
 
         StyleButton(CloseBtn, accent: false, radius: 13);
@@ -45,8 +48,61 @@ public partial class EditItemWindow : Window
 
     private void RefreshPreview()
     {
-        IconPreview.Source = IconExtractor.GetIcon(_item.TargetPath, _pendingCustomIcon, 96);
+        string targetForPreview = string.IsNullOrWhiteSpace(TargetBox.Text) ? _item.TargetPath : TargetBox.Text.Trim();
+        IconPreview.Source = IconExtractor.GetIcon(targetForPreview, _pendingCustomIcon, 96);
         ResetIconBtn.IsEnabled = !string.IsNullOrWhiteSpace(_pendingCustomIcon);
+        HighlightActiveBuiltInIcon();
+    }
+
+    private void BuildBuiltInIconPicker()
+    {
+        BuiltInIconsPanel.Children.Clear();
+        var iconTint = Color.FromRgb(236, 238, 242);
+
+        foreach (var desc in BuiltInIcons.All)
+        {
+            string iconPath = BuiltInIcons.MakePath(desc.Id);
+            var img = new Image
+            {
+                Source = BuiltInIcons.Render(desc.Id, 64, iconTint),
+                Width = 20,
+                Height = 20,
+                Stretch = Stretch.Uniform
+            };
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+
+            var btn = new System.Windows.Controls.Button
+            {
+                Width = 34,
+                Height = 34,
+                Margin = new Thickness(0, 0, 5, 5),
+                Tag = iconPath,
+                ToolTip = LocalizationService.T(desc.LabelRu, desc.LabelEn),
+                Cursor = Cursors.Hand,
+                Content = img
+            };
+            btn.Click += (_, _) =>
+            {
+                _pendingCustomIcon = iconPath;
+                RefreshPreview();
+            };
+
+            BuiltInIconsPanel.Children.Add(btn);
+        }
+
+        HighlightActiveBuiltInIcon();
+    }
+
+    private void HighlightActiveBuiltInIcon()
+    {
+        foreach (var child in BuiltInIconsPanel.Children)
+        {
+            if (child is System.Windows.Controls.Button btn && btn.Tag is string tag)
+            {
+                bool active = string.Equals(_pendingCustomIcon, tag, StringComparison.OrdinalIgnoreCase);
+                StyleButton(btn, accent: active, radius: 10);
+            }
+        }
     }
 
     private static void StyleButton(System.Windows.Controls.Button btn, bool accent, double radius)
@@ -98,11 +154,13 @@ public partial class EditItemWindow : Window
     {
         Title = LocalizationService.T("Изменить ярлык", "Edit shortcut");
         HeaderTitleText.Text = LocalizationService.T("Редактирование ярлыка", "Edit shortcut");
-        HeaderSubtitleText.Text = LocalizationService.T("Имя, аргументы и своя иконка", "Name, arguments and custom icon");
+        HeaderSubtitleText.Text = LocalizationService.T("Имя, ссылка/путь и своя иконка", "Name, URL/path and custom icon");
         NameLabel.Text = LocalizationService.T("НАЗВАНИЕ", "NAME");
+        TargetLabel.Text = LocalizationService.T("ПУТЬ ИЛИ ССЫЛКА (URL)", "PATH OR URL");
         ArgsLabel.Text = LocalizationService.T("АРГУМЕНТЫ ЗАПУСКА (НЕОБЯЗАТЕЛЬНО)", "LAUNCH ARGUMENTS (OPTIONAL)");
-        IconLabel.Text = LocalizationService.T("ИКОНКА", "ICON");
-        PickIconBtn.Content = LocalizationService.T("Выбрать иконку...", "Choose icon...");
+        BuiltInIconsLabel.Text = LocalizationService.T("ВСТРОЕННЫЕ ИКОНКИ", "BUILT-IN ICONS");
+        IconLabel.Text = LocalizationService.T("СВОЙ ФАЙЛ ИКОНКИ", "CUSTOM ICON FILE");
+        PickIconBtn.Content = LocalizationService.T("Выбрать файл...", "Choose file...");
         ResetIconBtn.Content = LocalizationService.T("Сбросить", "Reset");
         CancelBtn.Content = LocalizationService.T("Отмена", "Cancel");
         SaveBtn.Content = LocalizationService.T("Сохранить", "Save");
@@ -140,6 +198,10 @@ public partial class EditItemWindow : Window
         string newName = NameBox.Text.Trim();
         if (!string.IsNullOrWhiteSpace(newName))
             _item.Name = newName;
+
+        string newTarget = TargetBox.Text.Trim();
+        if (!string.IsNullOrWhiteSpace(newTarget))
+            _item.TargetPath = AppLauncher.NormalizeTargetPath(newTarget);
 
         string newArgs = ArgsBox.Text.Trim();
         _item.Arguments = string.IsNullOrWhiteSpace(newArgs) ? null : newArgs;

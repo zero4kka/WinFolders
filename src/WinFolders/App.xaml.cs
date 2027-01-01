@@ -537,6 +537,49 @@ public partial class App : System.Windows.Application
         RebuildTrayMenu();
     }
 
+    public void CreateAiDockNear(FolderWindow? anchor = null)
+    {
+        double baseLeft = anchor != null ? anchor.Left : 120 + _folderWindows.Count * 30;
+        double baseTop = anchor != null ? anchor.Top + anchor.Height + 18 : 120 + _folderWindows.Count * 30;
+
+        var dock = new FolderModel
+        {
+            Name = LocalizationService.T("ИИ-док", "AI Dock"),
+            Left = baseLeft,
+            Top = baseTop,
+            Columns = 5,
+            Rows = 1,
+            CellSize = 68,
+            CellSpacing = 8,
+            Padding = 10,
+            CornerRadius = 44,
+            BackgroundHex = "#16171B",
+            BackgroundOpacity = 0.78,
+            ShowRimAndBorder = true,
+            LiquidGlassEnabled = true,
+            LiquidGlassRefraction = 18.0,
+            LiquidGlassBlur = 3.2,
+            LiquidGlassRim = 0.65,
+            ShowTileBackground = true,
+            TileOpacity = 0.08,
+            MonochromeIcons = true,
+            ShowFolderTitle = false,
+            Items =
+            [
+                new ShortcutItem { Name = "ChatGPT", TargetPath = "https://chatgpt.com", CustomIconPath = BuiltInIcons.MakePath("openai") },
+                new ShortcutItem { Name = "Gemini", TargetPath = "https://gemini.google.com", CustomIconPath = BuiltInIcons.MakePath("gemini") },
+                new ShortcutItem { Name = "Claude", TargetPath = "https://claude.ai", CustomIconPath = BuiltInIcons.MakePath("claude") },
+                new ShortcutItem { Name = "Grok", TargetPath = "https://grok.com", CustomIconPath = BuiltInIcons.MakePath("grok") },
+                new ShortcutItem { Name = "Perplexity", TargetPath = "https://www.perplexity.ai", CustomIconPath = BuiltInIcons.MakePath("perplexity") }
+            ]
+        };
+
+        Config.Folders.Add(dock);
+        SaveConfig();
+        SpawnFolderWindow(dock);
+        RebuildTrayMenu();
+    }
+
     public void DeleteFolder(FolderWindow window)
     {
         if (_openSettings.TryGetValue(window.Folder.Id, out var settingsWin))
@@ -854,6 +897,7 @@ public partial class App : System.Windows.Application
 
         menu.Items.Add(LocalizationService.T("Настройки WinFolders...", "WinFolders settings..."), null, (_, _) => Dispatcher.BeginInvoke(OpenAppSettings));
         menu.Items.Add(LocalizationService.T("+ Создать новую папку", "+ Create new folder"), null, (_, _) => Dispatcher.BeginInvoke(() => CreateNewFolderNear(_folderWindows.LastOrDefault())));
+        menu.Items.Add(LocalizationService.T("+ ИИ-док (5×1 пилюля)", "+ AI Dock (5×1 pill)"), null, (_, _) => Dispatcher.BeginInvoke(() => CreateAiDockNear(_folderWindows.LastOrDefault())));
         var overlayItem = new System.Windows.Forms.ToolStripMenuItem(
             _isOverlayMode
                 ? LocalizationService.T("Вернуть на рабочий стол (Ctrl+Alt+Space)", "Send back to desktop (Ctrl+Alt+Space)")

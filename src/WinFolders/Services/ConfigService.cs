@@ -81,10 +81,12 @@ public static class ConfigService
         cfg.LiquidGlassFps = Math.Clamp(cfg.LiquidGlassFps <= 0 ? 60 : cfg.LiquidGlassFps, 15, 120);
         foreach (var f in cfg.Folders)
         {
-            f.Columns = Math.Clamp(f.Columns, 2, 6);
-            f.Rows = Math.Clamp(f.Rows, 2, 6);
-            f.CellSize = Math.Clamp(f.CellSize, 56, 140);
-            f.CornerRadius = Math.Clamp(f.CornerRadius, 0, 56);
+            f.Columns = Math.Clamp(f.Columns, 1, 8);
+            f.Rows = Math.Clamp(f.Rows, 1, 8);
+            f.CellSize = Math.Clamp(f.CellSize, 48, 140);
+            f.CellSpacing = Math.Clamp(f.CellSpacing, 2, 24);
+            f.Padding = Math.Clamp(f.Padding, 4, 32);
+            f.CornerRadius = Math.Clamp(f.CornerRadius, 0, 80);
             f.BackgroundOpacity = Math.Clamp(f.BackgroundOpacity, 0.0, 1.0);
             f.LiquidGlassRefraction = Math.Clamp(double.IsNaN(f.LiquidGlassRefraction) ? 20.0 : f.LiquidGlassRefraction, 0.0, 45.0);
             f.LiquidGlassBlur = Math.Clamp(double.IsNaN(f.LiquidGlassBlur) || f.LiquidGlassBlur <= 0 ? 3.0 : f.LiquidGlassBlur, 0.5, 8.0);

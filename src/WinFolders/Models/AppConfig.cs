@@ -64,6 +64,7 @@ public class FolderModel
     public double LiquidGlassRim { get; set; } = 0.85;
     public bool ShowTileBackground { get; set; } = true;
     public double TileOpacity { get; set; } = 0.16;
+    public bool MonochromeIcons { get; set; } = false;
     public bool ShowFolderTitle { get; set; } = false;
 
     public List<ShortcutItem> Items { get; set; } = [];
@@ -88,6 +89,7 @@ public class FolderModel
         LiquidGlassRim = source.LiquidGlassRim;
         ShowTileBackground = source.ShowTileBackground;
         TileOpacity = source.TileOpacity;
+        MonochromeIcons = source.MonochromeIcons;
         ShowFolderTitle = source.ShowFolderTitle;
     }
 

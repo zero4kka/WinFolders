@@ -308,4 +308,87 @@ public class CoreLogicTests
             if (File.Exists(tempFile)) File.Delete(tempFile);
         }
     }
+
+    [Fact]
+    public void ConfigService_AllowsSingleRowPillDockAndMonochromeMode()
+    {
+        string tempFile = Path.Combine(Path.GetTempPath(), $"winfolders-dock-test-{Guid.NewGuid():N}.json");
+        try
+        {
+            var cfg = new AppConfig
+            {
+                Folders =
+                [
+                    new FolderModel
+                    {
+                        Name = "AI Dock",
+                        Columns = 5,
+                        Rows = 1,
+                        CellSize = 68,
+                        CellSpacing = 8,
+                        Padding = 10,
+                        CornerRadius = 44,
+                        MonochromeIcons = true,
+                        Items =
+                        [
+                            new ShortcutItem { Name = "ChatGPT", TargetPath = "https://chatgpt.com", CustomIconPath = BuiltInIcons.MakePath("openai") },
+                            new ShortcutItem { Name = "Gemini", TargetPath = "https://gemini.google.com", CustomIconPath = BuiltInIcons.MakePath("gemini") }
+                        ]
+                    }
+                ]
+            };
+
+            ConfigService.SaveToFile(cfg, tempFile);
+            var loaded = ConfigService.LoadFromFile(tempFile);
+
+            Assert.NotNull(loaded);
+            var f = loaded!.Folders[0];
+            Assert.Equal(5, f.Columns);
+            Assert.Equal(1, f.Rows);
+            Assert.Equal(44, f.CornerRadius);
+            Assert.True(f.MonochromeIcons);
+            Assert.Equal("https://chatgpt.com", f.Items[0].TargetPath);
+            Assert.Equal("builtin:openai", f.Items[0].CustomIconPath);
+            Assert.Equal("chatgpt.com", AppLauncher.GetFriendlyName("https://chatgpt.com"));
+        }
+        finally
+        {
+            if (File.Exists(tempFile)) File.Delete(tempFile);
+        }
+    }
+
+    [Fact]
+    public void BuiltInIcons_RendersAllGlyphsUnderRussianCulture()
+    {
+        var prevCulture = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("ru-RU");
+            Exception? staError = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    var tint = System.Windows.Media.Color.FromRgb(236, 238, 242);
+                    foreach (var desc in BuiltInIcons.All)
+                    {
+                        var img = BuiltInIcons.Render(desc.Id, 64, tint);
+                        Assert.NotNull(img);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    staError = ex;
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            Assert.Null(staError);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = prevCulture;
+        }
+    }
 }

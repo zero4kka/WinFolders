@@ -98,23 +98,23 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="GridLabel" Grid.Column="0" Text="Сетка" FontSize="12" VerticalAlignment="Center"/>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
-                                <Button x:Name="Preset2Btn" Content="2×2" Height="24" Padding="9,0" Margin="0,0,5,0" FontSize="11.5" Click="Preset2x2_Click"/>
-                                <Button x:Name="Preset3Btn" Content="3×3" Height="24" Padding="9,0" Margin="0,0,5,0" FontSize="11.5" Click="Preset3x3_Click"/>
-                                <Button x:Name="Preset4Btn" Content="4×2" Height="24" Padding="9,0" Margin="0,0,8,0" FontSize="11.5" Click="Preset4x2_Click"/>
+                                <Button x:Name="Preset2Btn" Content="2×2" Height="24" Padding="7,0" Margin="0,0,4,0" FontSize="11" Click="Preset2x2_Click"/>
+                                <Button x:Name="Preset3Btn" Content="3×3" Height="24" Padding="7,0" Margin="0,0,4,0" FontSize="11" Click="Preset3x3_Click"/>
+                                <Button x:Name="Preset5x1Btn" Content="5×1" Height="24" Padding="7,0" Margin="0,0,6,0" FontSize="11" ToolTip="Горизонтальная док-панель пилюлей" Click="Preset5x1_Click"/>
 
-                                <Button x:Name="ColMinusBtn" Width="22" Height="24" Click="ColMinus_Click">
+                                <Button x:Name="ColMinusBtn" Width="21" Height="24" Click="ColMinus_Click">
                                     <Path Data="M 1,4 L 8,4" Width="9" Height="8" Stretch="None" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                                 </Button>
-                                <TextBlock x:Name="ColsValText" Text="2" Width="16" TextAlignment="Center" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold"/>
-                                <Button x:Name="ColPlusBtn" Width="22" Height="24" Click="ColPlus_Click">
+                                <TextBlock x:Name="ColsValText" Text="2" Width="15" TextAlignment="Center" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold"/>
+                                <Button x:Name="ColPlusBtn" Width="21" Height="24" Click="ColPlus_Click">
                                     <Path Data="M 4.5,1 L 4.5,8 M 1,4.5 L 8,4.5" Width="9" Height="9" Stretch="None" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                                 </Button>
-                                <TextBlock x:Name="CrossText" Text="×" Margin="4,0" VerticalAlignment="Center" FontSize="11"/>
-                                <Button x:Name="RowMinusBtn" Width="22" Height="24" Click="RowMinus_Click">
+                                <TextBlock x:Name="CrossText" Text="×" Margin="3,0" VerticalAlignment="Center" FontSize="11"/>
+                                <Button x:Name="RowMinusBtn" Width="21" Height="24" Click="RowMinus_Click">
                                     <Path Data="M 1,4 L 8,4" Width="9" Height="8" Stretch="None" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                                 </Button>
-                                <TextBlock x:Name="RowsValText" Text="2" Width="16" TextAlignment="Center" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold"/>
-                                <Button x:Name="RowPlusBtn" Width="22" Height="24" Click="RowPlus_Click">
+                                <TextBlock x:Name="RowsValText" Text="2" Width="15" TextAlignment="Center" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold"/>
+                                <Button x:Name="RowPlusBtn" Width="21" Height="24" Click="RowPlus_Click">
                                     <Path Data="M 4.5,1 L 4.5,8 M 1,4.5 L 8,4.5" Width="9" Height="9" Stretch="None" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                                 </Button>
                             </StackPanel>
@@ -149,8 +149,8 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="38"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="SizeLabel" Grid.Column="0" Text="Размер" FontSize="12" VerticalAlignment="Center"/>
-                            <Slider x:Name="CellSizeSlider" Grid.Column="1" Style="{StaticResource MinimalSliderStyle}" Minimum="60" Maximum="128" TickFrequency="2" IsSnapToTickEnabled="True" ValueChanged="VisualControlChanged"/>
+                            <TextBlock x:Name="CellSizeLabel" Grid.Column="0" Text="Размер" FontSize="12" VerticalAlignment="Center"/>
+                            <Slider x:Name="CellSizeSlider" Grid.Column="1" Style="{StaticResource MinimalSliderStyle}" Minimum="48" Maximum="128" TickFrequency="2" IsSnapToTickEnabled="True" ValueChanged="VisualControlChanged"/>
                             <TextBlock x:Name="CellSizeValText" Grid.Column="2" Text="90" FontSize="11.5" TextAlignment="Right" VerticalAlignment="Center"/>
                         </Grid>
 
@@ -162,7 +162,7 @@
                                 <ColumnDefinition Width="38"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="RadiusLabel" Grid.Column="0" Text="Углы" FontSize="12" VerticalAlignment="Center"/>
-                            <Slider x:Name="RadiusSlider" Grid.Column="1" Style="{StaticResource MinimalSliderStyle}" Minimum="0" Maximum="44" TickFrequency="2" IsSnapToTickEnabled="True" ValueChanged="VisualControlChanged"/>
+                            <Slider x:Name="RadiusSlider" Grid.Column="1" Style="{StaticResource MinimalSliderStyle}" Minimum="0" Maximum="80" TickFrequency="2" IsSnapToTickEnabled="True" ValueChanged="VisualControlChanged"/>
                             <TextBlock x:Name="RadiusValText" Grid.Column="2" Text="28" FontSize="11.5" TextAlignment="Right" VerticalAlignment="Center"/>
                         </Grid>
 
@@ -270,6 +270,16 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="TilesLabel" Grid.Column="0" Text="Подложки под иконками" FontSize="12" VerticalAlignment="Center"/>
                             <CheckBox x:Name="TileBgCheck" Grid.Column="1" Style="{StaticResource PillToggleStyle}" Checked="VisualControlChanged" Unchecked="VisualControlChanged"/>
+                        </Grid>
+
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="MonochromeLabel" Grid.Column="0" Text="Монохромные иконки" FontSize="12" VerticalAlignment="Center"
+                                       ToolTip="Делает иконки минималистичными белыми или тёмными под цвет папки"/>
+                            <CheckBox x:Name="MonochromeCheck" Grid.Column="1" Style="{StaticResource PillToggleStyle}" Checked="VisualControlChanged" Unchecked="VisualControlChanged"/>
                         </Grid>
 
                         <Grid Margin="0,0,0,10">
