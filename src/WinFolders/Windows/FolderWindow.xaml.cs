@@ -613,7 +613,9 @@ public partial class FolderWindow : Window
             ? Math.Max(10, tileSide * 0.25)
             : Math.Max(7, tileSide * 0.16);
 
-        var iconSrc = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 256, useMono, monoTint, monoShadow);
+        bool harmonize = string.IsNullOrWhiteSpace(Folder.IconColorMode) ||
+                         Folder.IconColorMode.Equals("auto", StringComparison.OrdinalIgnoreCase);
+        var iconSrc = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 256, useMono, monoTint, monoShadow, harmonize);
         var img = new Image
         {
             Source = iconSrc,
@@ -820,9 +822,11 @@ public partial class FolderWindow : Window
         for (int i = 0; i < Math.Min(4, miniItems.Count); i++)
         {
             var item = miniItems[i];
+            bool harmonize = string.IsNullOrWhiteSpace(Folder.IconColorMode) ||
+                             Folder.IconColorMode.Equals("auto", StringComparison.OrdinalIgnoreCase);
             var miniImg = new Image
             {
-                Source = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 64, useMono, monoTint, monoShadow),
+                Source = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 64, useMono, monoTint, monoShadow, harmonize),
                 Stretch = Stretch.Uniform,
                 Margin = new Thickness(2.5),
                 IsHitTestVisible = false

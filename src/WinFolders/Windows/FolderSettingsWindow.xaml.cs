@@ -88,7 +88,10 @@ public partial class FolderSettingsWindow : Window
         StyleGlassBtn.Content = LocalizationService.T("Стекло", "Glass");
         StyleMaterialBtn.Content = "Material You";
         IconColorLabel.Text = LocalizationService.T("Цвет иконок", "Icon color");
-        IconAutoBtn.Content = LocalizationService.T("Авто", "Auto");
+        IconAutoBtn.Content = "M3";
+        IconAutoBtn.ToolTip = LocalizationService.T(
+            "Адаптивная палитра Material You: смягчает все цвета иконок (зелёный → шалфей, синий → ледяной, розовый → пыльная роза)",
+            "Adaptive Material You palette: harmonizes every icon hue into soft M3 tones (green → sage, blue → glacier, pink → dusty rose)");
         IconBeigeBtn.Content = LocalizationService.T("Бежев.", "Beige");
         IconBeigeBtn.ToolTip = LocalizationService.T("Бежевый", "Beige");
         IconGrayBtn.Content = LocalizationService.T("Серый", "Gray");
@@ -802,7 +805,9 @@ public partial class FolderSettingsWindow : Window
             get
             {
                 var (hi, sh, _) = _folder.GetIconPalette();
-                return IconExtractor.GetIcon(Model.TargetPath, Model.CustomIconPath, 48, _folder.MonochromeIcons, hi, sh);
+                bool harmonize = string.IsNullOrWhiteSpace(_folder.IconColorMode) ||
+                                 _folder.IconColorMode.Equals("auto", StringComparison.OrdinalIgnoreCase);
+                return IconExtractor.GetIcon(Model.TargetPath, Model.CustomIconPath, 48, _folder.MonochromeIcons, hi, sh, harmonize);
             }
         }
 

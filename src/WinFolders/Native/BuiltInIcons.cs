@@ -562,6 +562,176 @@ public static class BuiltInIcons
     ///   preserves ALL internal detail and shading via contrast-enhanced tonal monochrome
     ///   instead of blowing out into solid white blobs!
     /// </summary>
+    /// <summary>
+    /// Harmonizes every color in an icon into Google's Material 3 / Material You pastel tonal palette:
+    /// - Neon greens (MSI Afterburner, Spotify) -> soft M3 Sage green
+    /// - Icy/bright blues (Frostpunk, Steam) -> soft M3 Glacier / Periwinkle blue
+    /// - Hot pinks/reds (PUKEY GODDESS, YouTube) -> soft M3 Dusty Rose / Terracotta
+    /// - Bright yellows/oranges -> soft M3 Warm Sand / Beige
+    /// - Purples (Discord, Twitch) -> soft M3 Soft Lavender
+    /// - Neutrals (PulseSync, text) -> crisp velvety M3 neutral
+    /// Preserves 100% of internal detail, shading, and anti-aliasing with zero grayscale flatness!
+    /// </summary>
+    public static ImageSource HarmonizeToMaterialYou(ImageSource source, Color? neutralHighlight = null)
+    {
+        try
+        {
+            if (source is not BitmapSource bmpSrc)
+                return source;
+
+            var formatted = new FormatConvertedBitmap(bmpSrc, PixelFormats.Bgra32, null, 0);
+            int w = formatted.PixelWidth;
+            int h = formatted.PixelHeight;
+            if (w <= 0 || h <= 0) return source;
+
+            int stride = w * 4;
+            byte[] pixels = new byte[stride * h];
+            formatted.CopyPixels(pixels, stride, 0);
+
+            var neutralHi = neutralHighlight ?? Color.FromRgb(236, 234, 232);
+            bool isDarkSurface = (0.299 * neutralHi.R + 0.587 * neutralHi.G + 0.114 * neutralHi.B) > 128;
+
+            // Smooth M3 hue anchors (degrees) + target pastel saturation cap
+            (double Hue, double TargetHue, double SatCap)[] anchors =
+            [
+                (0.0,   354.0, 0.36), // Red -> Dusty Rose / Clay
+                (30.0,  34.0,  0.34), // Orange -> Warm Terracotta / Sand
+                (58.0,  46.0,  0.30), // Yellow -> Muted Warm Beige / Gold
+                (125.0, 140.0, 0.32), // Green (MSI Afterburner!) -> Material You Sage
+                (180.0, 168.0, 0.28), // Teal/Cyan -> Soft Eucalyptus
+                (208.0, 206.0, 0.30), // Ice Blue (Frostpunk!) -> M3 Glacier Blue
+                (238.0, 224.0, 0.32), // Blue -> M3 Periwinkle
+                (280.0, 272.0, 0.30), // Purple -> M3 Soft Lavender
+                (332.0, 344.0, 0.36)  // Hot Pink (PUKEY GODDESS!) -> M3 Dusty Rose
+            ];
+
+            for (int i = 0; i < pixels.Length; i += 4)
+            {
+                byte b = pixels[i];
+                byte g = pixels[i + 1];
+                byte r = pixels[i + 2];
+                byte a = pixels[i + 3];
+                if (a == 0) continue;
+
+                RgbToHsl(r / 255.0, g / 255.0, b / 255.0, out double hue, out double sat, out double lum);
+
+                // Near-neutral pixels keep clean crisp tone matching the folder surface
+                if (sat < 0.10)
+                {
+                    double l = Math.Clamp((lum - 0.5) * 1.08 + 0.5, 0.0, 1.0);
+                    double mappedL = isDarkSurface ? (0.04 + l * 0.90) : (0.05 + l * 0.88);
+                    double nr = mappedL * (0.94 + 0.06 * (neutralHi.R / 255.0));
+                    double ng = mappedL * (0.94 + 0.06 * (neutralHi.G / 255.0));
+                    double nb = mappedL * (0.94 + 0.06 * (neutralHi.B / 255.0));
+                    pixels[i] = (byte)Math.Round(Math.Clamp(nb, 0, 1) * 255);
+                    pixels[i + 1] = (byte)Math.Round(Math.Clamp(ng, 0, 1) * 255);
+                    pixels[i + 2] = (byte)Math.Round(Math.Clamp(nr, 0, 1) * 255);
+                    continue;
+                }
+
+                // Circular smooth weighting across M3 tonal anchors (zero banding!)
+                double sinSum = 0, cosSum = 0, satCapSum = 0, wSum = 0;
+                foreach (var anchor in anchors)
+                {
+                    double dist = CircularHueDistance(hue, anchor.Hue);
+                    double weight = Math.Exp(-(dist * dist) / (2.0 * 28.0 * 28.0));
+                    double rad = anchor.TargetHue * Math.PI / 180.0;
+                    sinSum += Math.Sin(rad) * weight;
+                    cosSum += Math.Cos(rad) * weight;
+                    satCapSum += anchor.SatCap * weight;
+                    wSum += weight;
+                }
+
+                double targetHue = wSum > 0 ? Math.Atan2(sinSum, cosSum) * 180.0 / Math.PI : hue;
+                if (targetHue < 0) targetHue += 360.0;
+                double satCap = wSum > 0 ? satCapSum / wSum : 0.30;
+
+                // Blend hue strongly (75%) toward M3 anchor while keeping subtle natural gradient
+                double outHue = LerpHue(hue, targetHue, 0.78);
+
+                // Compress harsh neon saturation smoothly into cohesive pastel Material You tone
+                double outSat = Math.Min(sat, satCap) * 0.65 + Math.Tanh(sat * 1.4) * satCap * 0.52;
+                outSat = Math.Clamp(outSat, 0.08, Math.Min(0.46, satCap + 0.08));
+
+                // Balance lightness so greens/pinks/blues sit harmoniously without glowing neon
+                double outLum = isDarkSurface
+                    ? Math.Clamp(0.14 + lum * 0.74, 0.12, 0.88)
+                    : Math.Clamp(0.10 + lum * 0.74, 0.08, 0.84);
+
+                HslToRgb(outHue, outSat, outLum, out double rr, out double gg, out double bb);
+                pixels[i] = (byte)Math.Round(Math.Clamp(bb, 0, 1) * 255);
+                pixels[i + 1] = (byte)Math.Round(Math.Clamp(gg, 0, 1) * 255);
+                pixels[i + 2] = (byte)Math.Round(Math.Clamp(rr, 0, 1) * 255);
+            }
+
+            var result = BitmapSource.Create(w, h, bmpSrc.DpiX, bmpSrc.DpiY, PixelFormats.Bgra32, null, pixels, stride);
+            result.Freeze();
+            return result;
+        }
+        catch
+        {
+            return source;
+        }
+    }
+
+    private static double CircularHueDistance(double a, double b)
+    {
+        double d = Math.Abs(a - b) % 360.0;
+        return d > 180.0 ? 360.0 - d : d;
+    }
+
+    private static double LerpHue(double from, double to, double t)
+    {
+        double diff = ((to - from + 540.0) % 360.0) - 180.0;
+        double h = (from + diff * t) % 360.0;
+        return h < 0 ? h + 360.0 : h;
+    }
+
+    private static void RgbToHsl(double r, double g, double b, out double h, out double s, out double l)
+    {
+        double max = Math.Max(r, Math.Max(g, b));
+        double min = Math.Min(r, Math.Min(g, b));
+        double delta = max - min;
+        l = (max + min) * 0.5;
+
+        if (delta < 1e-6)
+        {
+            h = 0;
+            s = 0;
+            return;
+        }
+
+        s = l > 0.5 ? delta / (2.0 - max - min) : delta / (max + min);
+
+        if (Math.Abs(max - r) < 1e-6)
+            h = 60.0 * (((g - b) / delta) % 6.0);
+        else if (Math.Abs(max - g) < 1e-6)
+            h = 60.0 * (((b - r) / delta) + 2.0);
+        else
+            h = 60.0 * (((r - g) / delta) + 4.0);
+
+        if (h < 0) h += 360.0;
+    }
+
+    private static void HslToRgb(double h, double s, double l, out double r, out double g, out double b)
+    {
+        double c = (1.0 - Math.Abs(2.0 * l - 1.0)) * s;
+        double x = c * (1.0 - Math.Abs(((h / 60.0) % 2.0) - 1.0));
+        double m = l - c * 0.5;
+
+        double rp = 0, gp = 0, bp = 0;
+        if (h < 60) { rp = c; gp = x; }
+        else if (h < 120) { rp = x; gp = c; }
+        else if (h < 180) { gp = c; bp = x; }
+        else if (h < 240) { gp = x; bp = c; }
+        else if (h < 300) { rp = x; bp = c; }
+        else { rp = c; bp = x; }
+
+        r = rp + m;
+        g = gp + m;
+        b = bp + m;
+    }
+
     public static ImageSource ToMonochrome(ImageSource source, Color tintColor, Color? shadowColor = null)
     {
         try

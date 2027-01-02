@@ -433,4 +433,49 @@ public class CoreLogicTests
         Assert.Null(BuiltInIcons.ResolveMaterialSymbolForTarget(@"C:\Program Files\App\app.exe"));
         Assert.Null(BuiltInIcons.ResolveMaterialSymbolForTarget(@"C:\Users\Test\Desktop\MSI Afterburner.lnk"));
     }
+
+    [Fact]
+    public void BuiltInIcons_HarmonizeToMaterialYouTonesDownNeonGreenAndPink()
+    {
+        Exception? staError = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                // 2x2 pixel test image: neon green (0,255,0) and hot pink (255,20,180)
+                byte[] px =
+                [
+                    0, 255, 0, 255,      180, 20, 255, 255,
+                    255, 160, 0, 255,    240, 240, 240, 255
+                ];
+                var bmp = System.Windows.Media.Imaging.BitmapSource.Create(
+                    2, 2, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, px, 8);
+                bmp.Freeze();
+
+                var result = BuiltInIcons.HarmonizeToMaterialYou(bmp) as System.Windows.Media.Imaging.BitmapSource;
+                Assert.NotNull(result);
+
+                byte[] outPx = new byte[16];
+                result!.CopyPixels(outPx, 8, 0);
+
+                // Neon green pixel must remain green-dominant (sage) with much lower saturation than raw 0,255,0
+                int gb = outPx[0], gg = outPx[1], gr = outPx[2];
+                Assert.True(gg > gr && gg > gb, $"Expected sage green dominance, got RGB({gr},{gg},{gb})");
+                Assert.True(gg - Math.Min(gr, gb) < 120, $"Expected muted pastel sage, got RGB({gr},{gg},{gb})");
+
+                // Hot pink pixel must stay warm/rosy with muted pastel saturation
+                int pb = outPx[4], pg = outPx[5], pr = outPx[6];
+                Assert.True(pr > pg, $"Expected dusty rose dominance, got RGB({pr},{pg},{pb})");
+                Assert.True(pr - pg < 120, $"Expected muted dusty rose, got RGB({pr},{pg},{pb})");
+            }
+            catch (Exception ex)
+            {
+                staError = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        Assert.Null(staError);
+    }
 }

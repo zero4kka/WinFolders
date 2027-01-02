@@ -355,9 +355,11 @@ public partial class ExpandedFolderWindow : Window
                              (_folder.MonochromeIcons && string.IsNullOrWhiteSpace(item.CustomIconPath) &&
                               BuiltInIcons.ResolveMaterialSymbolForTarget(item.TargetPath) != null);
         double imgSide = isSymbolGlyph ? 34 : 44;
+        bool harmonize = string.IsNullOrWhiteSpace(_folder.IconColorMode) ||
+                         _folder.IconColorMode.Equals("auto", StringComparison.OrdinalIgnoreCase);
         var img = new Image
         {
-            Source = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 256, _folder.MonochromeIcons, monoTint, monoShadow),
+            Source = IconExtractor.GetIcon(item.TargetPath, item.CustomIconPath, 256, _folder.MonochromeIcons, monoTint, monoShadow, harmonize),
             Width = imgSide,
             Height = imgSide,
             Stretch = Stretch.Uniform,

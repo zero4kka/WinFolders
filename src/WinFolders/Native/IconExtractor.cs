@@ -127,7 +127,8 @@ public static class IconExtractor
         int size = 128,
         bool monochrome = false,
         System.Windows.Media.Color? monochromeTint = null,
-        System.Windows.Media.Color? monochromeShadow = null)
+        System.Windows.Media.Color? monochromeShadow = null,
+        bool harmonizeColors = false)
     {
         string lookup = !string.IsNullOrWhiteSpace(customIconPath) ? customIconPath : targetPath;
         if (string.IsNullOrWhiteSpace(lookup)) return null;
@@ -156,7 +157,9 @@ public static class IconExtractor
         }
 
         string key = monochrome
-            ? $"{lookup}|{size}|mono|{tint.R:X2}{tint.G:X2}{tint.B:X2}|{shadow.R:X2}{shadow.G:X2}{shadow.B:X2}"
+            ? (harmonizeColors
+                ? $"{lookup}|{size}|m3harm|{tint.R:X2}{tint.G:X2}{tint.B:X2}"
+                : $"{lookup}|{size}|mono|{tint.R:X2}{tint.G:X2}{tint.B:X2}|{shadow.R:X2}{shadow.G:X2}{shadow.B:X2}")
             : $"{lookup}|{size}";
 
         return Cache.GetOrAdd(key, _ =>
@@ -164,7 +167,9 @@ public static class IconExtractor
             var baseImg = ExtractCore(lookup, size);
             if (baseImg != null && monochrome)
             {
-                return BuiltInIcons.ToMonochrome(baseImg, tint, shadow);
+                return harmonizeColors
+                    ? BuiltInIcons.HarmonizeToMaterialYou(baseImg, tint)
+                    : BuiltInIcons.ToMonochrome(baseImg, tint, shadow);
             }
             return baseImg;
         });
